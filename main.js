@@ -17,6 +17,7 @@ let treePoints, treeUniforms;
 let ringGroup;
 let heartGroup, heartLight, heartGlow;
 let photoObjects = [];
+let portraitGroup = null, portraitPlane = null, portraitHalo = null, portraitRing = null, portraitTex = null, portraitRec = null, portraitEnterTime = -1, pendingPortrait = null;
 
 const _v = new THREE.Vector3();
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -56,7 +57,7 @@ function frameTexture(image, caption) {
     ctx.fillStyle = "#0b1610"; roundRect(ctx, 30, 30, 452, 500, 6); ctx.fill();
     if (drawn) {
       ctx.save(); roundRect(ctx, 30, 30, 452, 500, 6); ctx.clip();
-      drawCover(ctx, drawn, 30, 30, 452, 500); ctx.restore();
+      drawPhotoFit(ctx, drawn, 30, 30, 452, 500); ctx.restore();
     } else {
       ctx.fillStyle = "rgba(255,225,170,0.12)";
       ctx.font = '64px "Apple Color Emoji","Segoe UI Emoji",serif';
@@ -95,6 +96,16 @@ function drawCover(ctx, img, x, y, w, h) {
   else { sw = img.width; sh = sw / br; sx = 0; sy = (img.height - sh) / 2; }
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
+function drawPhotoFit(ctx, img, x, y, w, h) {
+  ctx.save();
+  ctx.globalAlpha = 0.30;
+  drawCover(ctx, img, x, y, w, h);
+  ctx.restore();
+  const scale = Math.min(w / img.width, h / img.height);
+  const dw = img.width * scale, dh = img.height * scale;
+  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+
 function demoDataURL(title, sub, c1, c2) {
   const c = document.createElement("canvas"); c.width = 512; c.height = 640;
   const ctx = c.getContext("2d");
@@ -395,7 +406,7 @@ function createPhotoObject(rec) {
   const tex = frameTexture(rec.src, rec.caption);
   const group = new THREE.Group();
   const plane = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.82, 1.02),
+    new THREE.PlaneGeometry(0.94, 1.18),
     new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, toneMapped: false })
   );
   const halo = new THREE.Mesh(
@@ -407,8 +418,9 @@ function createPhotoObject(rec) {
   treeRoot.add(group);
 
   // 随机挂在树上（不同高度、不同角度）
-  const t = rand(0.14, 0.88);
-  const tree = treePoint(t, rand(0, Math.PI * 2), rand(0.15, 0.55));
+  const pIdx = photoObjects.length;
+  const t = clamp(0.12 + ((pIdx * 0.61803398875) % 1) * 0.62 + rand(-0.015, 0.015), 0.1, 0.75);
+  const tree = treePoint(t, pIdx * 2.39996322973 + rand(-0.12, 0.12), rand(0.24, 0.48));
   const sc = scatterPoint();
   const obj = {
     id: rec.id, group, plane, halo, tex,
@@ -504,6 +516,175 @@ function updatePhotos(time, fade = 1) {
   }
 }
 
+/* 树顶人像吊坠 */
+function drawCirclePhoto(ctx, img, cx, cy, r) {
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.closePath(); ctx.clip();
+  const ir = img.width / img.height;
+  let sw, sh, sx, sy;
+  if (ir >= 1) { sh = img.height; sw = sh; sx = (img.width - sw) / 2; sy = 0; }
+  else { sw = img.width; sh = sw; sx = 0; sy = (img.height - sh) * 0.18; }
+  ctx.drawImage(img, sx, sy, sw, sh, cx - r, cy - r, r * 2, r * 2);
+  ctx.restore();
+}
+
+function createPortraitTexture(src) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 640;
+  const ctx = c.getContext("2d");
+  const drawBase = () => {
+    ctx.clearRect(0, 0, 640, 640);
+    ctx.save();
+    ctx.shadowColor = "rgba(255, 196, 140, 0.78)";
+    ctx.shadowBlur = 34;
+    const g = ctx.createLinearGradient(40, 40, 600, 600);
+    g.addColorStop(0, "#fff4d6"); g.addColorStop(0.35, "#f0c987"); g.addColorStop(0.7, "#d9985f"); g.addColorStop(1, "#ffe8bf");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(320, 320, 308, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "#2b1b12";
+    ctx.beginPath(); ctx.arc(320, 320, 290, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(255,238,204,0.85)"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(320, 320, 291, 0, Math.PI * 2); ctx.stroke();
+  };
+  drawBase();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.onload = () => {
+    drawBase();
+    drawCirclePhoto(ctx, img, 320, 320, 282);
+    ctx.strokeStyle = "rgba(255,246,226,0.65)"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(320, 320, 283, 0, Math.PI * 2); ctx.stroke();
+    tex.needsUpdate = true;
+  };
+  img.src = src;
+  return tex;
+}
+
+function buildPortraitTopper(src, caption) {
+  if (!treeRoot) { pendingPortrait = { src, caption }; return; }
+  if (portraitGroup) {
+    treeRoot.remove(portraitGroup);
+    portraitGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+  }
+  if (portraitTex) { portraitTex.dispose(); portraitTex = null; }
+  portraitRec = { id: 999001, src, caption: caption || "亲爱的小咩", isPortrait: true };
+  portraitTex = createPortraitTexture(src);
+
+  portraitGroup = new THREE.Group();
+  portraitGroup.position.set(0, 7.45, 0);
+
+  portraitHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: radialTexture("rgba(255,236,210,0.85)", "rgba(255,182,205,0.32)", "rgba(255,150,190,0)"),
+    color: 0xffd8b8, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.72,
+  }));
+  portraitHalo.scale.set(6.4, 6.4, 1);
+  portraitHalo.position.z = -0.25;
+
+  portraitPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.5, 3.5),
+    new THREE.MeshBasicMaterial({ map: portraitTex, transparent: true, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
+  );
+
+  const ringPts = [];
+  const N = 110;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const rr = 1.84 + rand(-0.07, 0.2) + (i % 3 === 0 ? 0.14 : 0);
+    ringPts.push(Math.cos(a) * rr, Math.sin(a) * rr, -0.03);
+  }
+  const rg = new THREE.BufferGeometry();
+  rg.setAttribute("position", new THREE.Float32BufferAttribute(ringPts, 3));
+  portraitRing = new THREE.Points(rg, new THREE.PointsMaterial({
+    color: 0xffe2a8, size: 0.12, map: radialTexture("rgba(255,255,255,1)", "rgba(255,215,150,0.45)", "rgba(255,190,120,0)"),
+    transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+
+  const starTop = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: radialTexture("rgba(255,255,255,1)", "rgba(255,220,150,0.55)", "rgba(255,190,110,0)"),
+    color: 0xfff0c8, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  starTop.scale.set(1.15, 1.15, 1);
+  starTop.position.set(0, 1.92, 0.02);
+
+  portraitGroup.add(portraitHalo, portraitRing, portraitPlane, starTop);
+  treeRoot.add(portraitGroup);
+  portraitEnterTime = clock ? clock.getElapsedTime() : 0;
+}
+
+export function setPortrait(src, caption) {
+  if (!src) return;
+  buildPortraitTopper(src, caption);
+}
+
+function updatePortrait(time) {
+  if (!portraitGroup) return;
+  portraitGroup.lookAt(camera.position);
+  portraitGroup.position.y = 7.45 + Math.sin(time * 0.85) * 0.09;
+  let s = 1;
+  if (portraitEnterTime >= 0) {
+    const p = clamp((time - portraitEnterTime) / 1.8);
+    const c1 = 1.45, c3 = c1 + 1;
+    const e = 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
+    s = Math.max(0.001, e);
+    portraitGroup.position.y += (1 - smoothstep(0, 1, p)) * -1.1;
+    if (p >= 1) portraitEnterTime = -1;
+  }
+  portraitGroup.scale.setScalar(s * (1 + Math.sin(time * 1.6) * 0.014));
+  portraitRing.rotation.z = time * 0.24;
+  portraitHalo.material.opacity = (0.62 + 0.16 * Math.sin(time * 1.5)) * (0.3 + 0.7 * fadeCur);
+  portraitPlane.material.opacity = 0.35 + 0.65 * fadeCur;
+  portraitRing.material.opacity = (0.7 + 0.25 * Math.sin(time * 2.3)) * (0.35 + 0.65 * fadeCur);
+}
+
+function applyInitialCamera() {
+  const aspect = window.innerWidth / window.innerHeight;
+  if (aspect < 1) {
+    camera.position.set(0, 1.8, 24);
+    controls.target.set(0, 1.2, 0);
+  } else {
+    camera.position.set(0, 1.6, 20.5);
+    controls.target.set(0, 0.8, 0);
+  }
+  camera.updateProjectionMatrix();
+  controls.update();
+}
+
+function setupScenePicking() {
+  const raycaster = new THREE.Raycaster();
+  const ptr = new THREE.Vector2();
+  let downX = 0, downY = 0, downT = 0;
+  renderer.domElement.addEventListener("pointerdown", (e) => {
+    downX = e.clientX; downY = e.clientY; downT = performance.now();
+  });
+  renderer.domElement.addEventListener("pointerup", (e) => {
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 9 || performance.now() - downT > 700) return;
+    const r = renderer.domElement.getBoundingClientRect();
+    ptr.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+    ptr.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+    raycaster.setFromCamera(ptr, camera);
+    const targets = [];
+    if (portraitPlane) targets.push(portraitPlane);
+    for (const o of photoObjects) targets.push(o.plane);
+    const hits = raycaster.intersectObjects(targets, false);
+    for (const h of hits) {
+      if (h.uv && Math.hypot(h.uv.x - 0.5, h.uv.y - 0.5) > 0.485 && h.object === portraitPlane) continue;
+      if (portraitPlane && h.object === portraitPlane && portraitRec) {
+        bus.emit("photo:open", portraitRec);
+        return;
+      }
+      const found = photoObjects.find(o => o.plane === h.object);
+      if (found) {
+        const rec = photos.find(p => p.id === found.id);
+        if (rec) { bus.emit("photo:open", rec); return; }
+      }
+    }
+  });
+}
+
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -550,6 +731,7 @@ function animate() {
   heartGroup.rotation.z = Math.sin(time * 0.5) * 0.06;
 
   updatePhotos(time, fadeCur);
+  updatePortrait(time);
   controls.update();
   renderer.render(scene, camera);
 }
@@ -584,6 +766,7 @@ export function bootScene() {
   controls.maxDistance = 34;
   controls.maxPolarAngle = Math.PI * 0.88;
   controls.target.set(0, 0.4, 0);
+  applyInitialCamera();
 
   clock = new THREE.Clock();
 
@@ -598,6 +781,8 @@ export function bootScene() {
   // 照片由 app.js 在启动时从 /api/photos 自动加载，这里不再塞默认示例图。
   // 若调用方已提前 addPhoto（如 localStorage 恢复），则正常创建其 3D 对象。
   photos.forEach(createPhotoObject);
+  if (pendingPortrait) { const pp = pendingPortrait; pendingPortrait = null; buildPortraitTopper(pp.src, pp.caption); }
+  setupScenePicking();
 
   window.addEventListener("resize", () => {
     camera.aspect = window.innerWidth / window.innerHeight;

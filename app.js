@@ -1,7 +1,7 @@
 // ============================================================
 // app.js — MediaPipe 手势识别 + 全部 UI 交互
 // ============================================================
-import { bootScene, addPhoto, removePhoto, getScreenPhotos, highlightPhoto, pulsePhoto } from "./main.js";
+import { bootScene, addPhoto, removePhoto, getScreenPhotos, highlightPhoto, pulsePhoto, setPortrait } from "./main.js";
 import { HandLandmarker, FilesetResolver } from "./vendor/mediapipe/vision_bundle.mjs";
 import { gesture, photos, bus } from "./store.js";
 import { recognize, applyTakeover, updateTrainer, initTrainer, showTrainer, resetRecognition, setPreviewMode, togglePreviewMode, config as learnConfig } from "./gesture-learn.js";
@@ -73,8 +73,11 @@ const els = {
 
 /* --------------------- 状态 --------------------- */
 let handLandmarker = null;
-let modelResolve;
-const modelReady = new Promise((res) => { modelResolve = res; });
+let modelPromise = null;
+function ensureModel() {
+  if (!modelPromise) modelPromise = loadHandModel();
+  return modelPromise;
+}
 let modelOk = false;
 let stream = null;
 let loopRunning = false;
@@ -330,11 +333,11 @@ async function loadHandModel() {
     modelOk = false;
     setStatus("手势模型加载失败 · 请刷新重试或使用漫游模式", "error");
     showToast("手势模型加载失败，请刷新页面重试", 4500);
-  } finally {
-    modelResolve?.(modelOk);
   }
+  return modelOk;
 }
-loadHandModel();
+// 懒加载：默认不下载手势模型，只有用户主动开启摄像头时才加载
+setStatus("星光已就绪 · 只为你点亮", "ready");
 
 /* ============================================================
    三、手势分类
@@ -928,7 +931,7 @@ function openViewer(rec) {
 
   els.viewerImage.src = rec.src;
   els.viewerTitle.textContent = rec.caption || "圣诞回忆";
-  els.viewerDesc.textContent = "有些光，只想与你一起收藏。";
+  els.viewerDesc.textContent = rec.isPortrait ? "你就是我抬头就能看见的光。" : "想和你一起收藏的每一个瞬间。";
   els.viewer.classList.add("is-open");
   root.classList.add("viewer-open");
 
@@ -943,12 +946,11 @@ function openViewer(rec) {
 
   highlightPhoto(rec.id, true);
 
-  // 展示后自动关闭，无需手动点
+  // 用户主动点开查看时保持展示，由用户轻点关闭
   clearTimeout(viewerAutoCloseTimer);
-  viewerAutoCloseTimer = setTimeout(() => {
-    if (viewerState.open && viewerState.id === rec.id) closeViewer();
-  }, VIEWER_SHOW_MS);
 }
+
+bus.on("photo:open", (rec) => openViewer(rec));
 
 function closeViewer(silent = false) {
   clearTimeout(viewerAutoCloseTimer);
@@ -1085,40 +1087,44 @@ async function loadLocalPhotos() {
   if (localPhotosLoaded) return;
   localPhotosLoaded = true;
   try {
+    const res = await fetch("./photos/manifest.json");
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.portrait) {
+        const p = data.portrait;
+        const url = typeof p === "string" ? p : p.url;
+        const cap = (typeof p === "object" && p.caption) ? p.caption : "亲爱的小咩";
+        if (url) setPortrait(url, cap);
+      }
+      const list = Array.isArray(data.photos) ? data.photos : [];
+      const existing = new Set(photos.map(p => p.src));
+      for (const item of list) {
+        if (!item || !item.url || existing.has(item.url)) continue;
+        addPhoto(item.url, item.name || "圣诞回忆");
+        existing.add(item.url);
+      }
+      return;
+    }
+  } catch (e) { /* 清单不存在时尝试本地服务 */ }
+  try {
     const res = await fetch("./api/photos");
     if (!res.ok) return;
     const data = await res.json();
     const list = Array.isArray(data.photos) ? data.photos : [];
     if (!list.length) return;
     const existing = new Set(photos.map(p => p.src));
-    let added = 0;
     for (const item of list) {
       if (!item.url || existing.has(item.url)) continue;
-      const caption = item.name || `回忆 ${String(added + 1).padStart(2, "0")}`;
-      addPhoto(item.url, caption);
+      addPhoto(item.url, item.name || "圣诞回忆");
       existing.add(item.url);
-      added++;
     }
-    if (added) setTimeout(() => showToast(`已把 ${added} 张照片挂上树 ✦`, 2600), 500);
-  } catch (e) {
-    console.warn("本地照片加载失败", e);
-  }
+  } catch (e) { /* 静默忽略 */ }
 }
 
 /* ---- 首次进入引导卡：让新用户一眼学会核心手势 + 找到净屏观赏入口 ---- */
 const WELCOME_SEEN_KEY = "xmas-welcome-seen-v1";
 let welcomeTimer = null;
-function showWelcomeOnce() {
-  let seen = false;
-  try { seen = localStorage.getItem(WELCOME_SEEN_KEY) === "1"; } catch (e) { /* 忽略 */ }
-  if (seen || !els.welcomeCard) return;
-  const reveal = () => {
-    els.welcomeCard.classList.add("is-visible");
-    // 14 秒后自动收起（用户仍可随时手动关）；看过一次就不再打扰
-    welcomeTimer = setTimeout(dismissWelcome, 14000);
-  };
-  setTimeout(reveal, 1400);
-}
+function showWelcomeOnce() { /* 专属礼物页不弹教学卡，画面无遮挡 */ }
 function dismissWelcome() {
   if (welcomeTimer) { clearTimeout(welcomeTimer); welcomeTimer = null; }
   if (!els.welcomeCard) return;
@@ -1131,6 +1137,7 @@ let __giftEntered = false;
 function enterExperience(withCamera) {
   if (__giftEntered && !withCamera) return;
   __giftEntered = true;
+  root.classList.add("is-entered");
   hideIntro();
   bootScene();
   loadLocalPhotos();          // 根目录图片自动上树（无需手动删默认图/上传）
@@ -1148,7 +1155,8 @@ async function startCamera() {
   if (!handLandmarker) {
     els.startLabel.textContent = "模型加载中…";
     setStatus("手势模型加载中，请稍候…");
-    const ok = await modelReady;
+    els.loadStatus.style.display = "";
+      const ok = await ensureModel();
     if (!ok || !handLandmarker) {
       els.startLabel.textContent = "开启摄像头";
       showToast("手势模型加载失败，请刷新页面重试", 4500);
@@ -1181,7 +1189,7 @@ async function startCamera() {
 els.startCamera.addEventListener("click", startCamera);
 els.startDemo.addEventListener("click", () => {
   enterExperience(false);
-  showToast("漫游模式 · 拖拽旋转，滚轮缩放，也可上传照片", 4200);
+  
 });
 
 els.cameraToggle.addEventListener("click", () => {

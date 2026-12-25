@@ -3073,3 +3073,101 @@ textarea:focus {
 @media (max-width: 720px) {
   .welcome-card { right: 12px; left: 12px; bottom: 108px; width: auto; }
 }
+
+/* ============================================================
+   专属定制：文字不挡树 · 树顶人像居中 · 极简底部署名
+   ============================================================ */
+#dedication {
+  left: 50% !important;
+  top: auto !important;
+  bottom: max(18px, env(safe-area-inset-bottom)) !important;
+  transform: translateX(-50%) !important;
+  width: max-content !important;
+  max-width: 94vw !important;
+  padding: 10px 24px 9px !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(255, 226, 175, 0.16) !important;
+  background: rgba(6, 15, 14, 0.38) !important;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.25) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  text-align: center;
+  white-space: nowrap;
+  animation: none !important;
+}
+#dedication .dedication__corner,
+#dedication .dedication__label,
+#dedication .dedication__to,
+#dedication .dedication__colon,
+#dedication .dedication__line,
+#dedication .dedication__edit {
+  display: none !important;
+}
+#dedication .dedication__row {
+  display: inline !important;
+  margin: 0 !important;
+  line-height: 1 !important;
+}
+#dedication .dedication__name {
+  --name-size: 20px !important;
+  font-size: 20px !important;
+  line-height: 1.15 !important;
+  letter-spacing: 0.1em !important;
+}
+#dedication .dedication__foot {
+  display: inline !important;
+  margin: 0 0 0 12px !important;
+  padding: 0 !important;
+  font-family: var(--serif-zh) !important;
+  font-size: 12px !important;
+  letter-spacing: 0.1em !important;
+  text-transform: none !important;
+  color: rgba(248, 236, 214, 0.78) !important;
+  vertical-align: middle;
+}
+#dedication .dedication__foot::before {
+  content: "✦";
+  margin-right: 12px;
+  color: rgba(255, 214, 150, 0.6);
+  font-size: 9px;
+}
+.viewer-open #dedication,
+.panel-open #dedication,
+#experience.is-cinema #dedication {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+.welcome-card {
+  display: none !important;
+}
+.is-live .gesture-pill {
+  top: auto !important;
+  bottom: max(20px, env(safe-area-inset-bottom)) !important;
+  left: max(20px, env(safe-area-inset-left)) !important;
+  transform: none !important;
+  min-width: 0 !important;
+}
+.photo-viewer__hint {
+  pointer-events: none;
+}
+@media (max-width: 720px) {
+  .masthead { display: none !important; }
+  .topbar {
+    justify-content: flex-end !important;
+    padding: max(12px, env(safe-area-inset-top)) 12px 0 !important;
+  }
+  .top-actions { opacity: 0.72; }
+  #dedication {
+    bottom: max(14px, env(safe-area-inset-bottom)) !important;
+    padding: 9px 18px 8px !important;
+  }
+  #dedication .dedication__name { font-size: 17px !important; }
+  #dedication .dedication__foot { font-size: 11px !important; margin-left: 9px !important; }
+  #dedication .dedication__foot::before { margin-right: 9px; }
+}
+
+/* 隐藏手势训练师等调试面板，开场阶段不露出顶栏按钮 */
+.trainer, #trainer-panel, #trainer-btn { display: none !important; }
+#experience:not(.is-entered) .topbar { opacity: 0 !important; pointer-events: none !important; }
+.photo-viewer__mat, #focus-image { object-fit: contain !important; }
