@@ -4,20 +4,45 @@
 import { bootScene, addPhoto, removePhoto, getScreenPhotos, highlightPhoto, pulsePhoto, setPortrait } from "./main.js";
 let HandLandmarker = null;
 let FilesetResolver = null;
+let modelProgressText = "";
+function withTimeout(promise, ms, label) {
+  let timer = null;
+  return Promise.race([
+    promise,
+    new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("TIMEOUT_" + (label || "op") + "_" + ms)), ms); })
+  ]).finally(() => { if (timer) clearTimeout(timer); });
+}
+// 包裹超时后迟到的实例自动销毁，避免迟到实例泄漏占用 WebGL/内存
+function createLandmarkerTracked(promise, timeoutMs, label) {
+  let settled = false;
+  return Promise.race([
+    promise.then(inst => {
+      if (settled) { try { inst && inst.close && inst.close(); } catch (_) {} return null; }
+      settled = true;
+      return inst;
+    }, err => { settled = true; throw err; }),
+    new Promise((_, rej) => {
+      setTimeout(() => { settled = true; rej(new Error("TIMEOUT_" + label)); }, timeoutMs);
+    })
+  ]);
+}
 async function loadVisionBundle() {
   if (HandLandmarker && FilesetResolver) return true;
-  for (let attempt = 0; attempt < 4; attempt++) {
+  const cdnBase = "https://cdn.jsdelivr.net/gh/yanglingyun520/yanglingyun520.github.io@main";
+  const candidates = [
+    "./vendor/mediapipe/vision_bundle.mjs",
+    "./vendor/mediapipe/vision_bundle.mjs?r=" + Date.now(),
+    cdnBase + "/vendor/mediapipe/vision_bundle.mjs",
+  ];
+  for (let i = 0; i < candidates.length; i++) {
     try {
-      const url = attempt === 0
-        ? "./vendor/mediapipe/vision_bundle.mjs"
-        : "./vendor/mediapipe/vision_bundle.mjs?retry=" + attempt + "_" + Date.now();
-      const mod = await import(url);
+      modelProgressText = "加载手势组件…";
+      const mod = await withTimeout(import(candidates[i]), 14000, "vision_bundle");
       HandLandmarker = mod.HandLandmarker || null;
       FilesetResolver = mod.FilesetResolver || null;
       if (HandLandmarker && FilesetResolver) return true;
     } catch (e) {
-      console.warn("vision_bundle 加载重试", attempt + 1, e && e.message ? e.message : e);
-      await new Promise(r => setTimeout(r, 700 * (attempt + 1)));
+      console.warn("vision_bundle 尝试失败", i, e && e.message ? e.message : e);
     }
   }
   return false;
@@ -93,13 +118,18 @@ const els = {
 /* --------------------- 状态 --------------------- */
 let handLandmarker = null;
 let modelPromise = null;
+let modelOk = false;
+let cachedModelBytes = null;
+let modelBytesPromise = null;
 function ensureModel() {
-  if (!modelPromise || !modelOk) {
-    modelPromise = loadHandModel().finally(() => { if (!modelOk) modelPromise = null; });
+  if (modelOk && handLandmarker) return Promise.resolve(true);
+  if (!modelPromise) {
+    modelPromise = loadHandModel()
+      .then(ok => { if (!ok || !handLandmarker) modelPromise = null; return !!(modelOk && handLandmarker); })
+      .catch(e => { console.warn("ensureModel fail", e); modelOk = false; modelPromise = null; return false; });
   }
   return modelPromise;
 }
-let modelOk = false;
 let stream = null;
 let loopRunning = false;
 let lastVideoTime = -1;
@@ -338,42 +368,122 @@ function setStatus(text, kind = "") {
   els.loadStatus.classList.toggle("is-error", kind === "error");
 }
 
-async function loadHandModel() {
-  setStatus("正在准备手势识别…");
-  const bundleOk = await loadVisionBundle();
-  if (!bundleOk) {
-    modelOk = false;
-    setStatus("手势组件加载失败 · 点右上角「手势」重试", "error");
-    return false;
+async function fetchModelBytesFrom(url, timeoutMs) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => { try { ac.abort(); } catch (_) {} }, timeoutMs);
+  try {
+    const resp = await fetch(url, { signal: ac.signal, cache: "default" });
+    if (!resp || !resp.ok) throw new Error("HTTP_" + (resp && resp.status));
+    const total = Number(resp.headers.get("content-length")) || 7819105;
+    if (!resp.body || !resp.body.getReader) {
+      const b = new Uint8Array(await resp.arrayBuffer());
+      if (b.length < 5000000) throw new Error("BAD_SIZE");
+      return b;
+    }
+    const reader = resp.body.getReader();
+    const chunks = [];
+    let loaded = 0;
+    while (true) {
+      const r = await reader.read();
+      if (r.done) break;
+      chunks.push(r.value);
+      loaded += r.value.length;
+      const ratio = Math.min(1, loaded / total);
+      modelProgressText = "下载手势模型 " + Math.round(ratio * 100) + "%";
+    }
+    const out = new Uint8Array(loaded);
+    let off = 0;
+    for (const c of chunks) { out.set(c, off); off += c.length; }
+    if (out.length < 5000000) throw new Error("BAD_SIZE");
+    return out;
+  } finally {
+    clearTimeout(timer);
   }
-  const opts = (delegate) => ({
-    baseOptions: { modelAssetPath: "./hand_landmarker.task", delegate },
+}
+function getModelBytes() {
+  if (cachedModelBytes && cachedModelBytes.length > 5000000) return Promise.resolve(cachedModelBytes);
+  if (!modelBytesPromise) {
+    modelBytesPromise = (async () => {
+      const cdn = "https://cdn.jsdelivr.net/gh/yanglingyun520/yanglingyun520.github.io@main/hand_landmarker.task";
+      try {
+        const b = await fetchModelBytesFrom(cdn, 18000);
+        cachedModelBytes = b;
+        return b;
+      } catch (e) {
+        console.warn("CDN 模型下载未完成，切同源", e && e.message);
+        modelProgressText = "切换线路下载手势模型…";
+        const b2 = await fetchModelBytesFrom("./hand_landmarker.task", 30000);
+        cachedModelBytes = b2;
+        return b2;
+      }
+    })().catch(e => { modelBytesPromise = null; throw e; });
+  }
+  return modelBytesPromise;
+}
+
+async function createHlWithTimeout(vision, bytes, delegate, ms) {
+  const opts = {
+    baseOptions: { modelAssetBuffer: bytes, delegate },
     numHands: 2,
     runningMode: "VIDEO",
     minHandDetectionConfidence: 0.55,
     minHandPresenceConfidence: 0.55,
     minTrackingConfidence: 0.5,
-  });
-  try {
-    // 本地 WASM 目录；自动探测 SIMD 支持并加载对应文件
-    const vision = await FilesetResolver.forVisionTasks("./vendor/mediapipe/wasm");
-    try {
-      handLandmarker = await HandLandmarker.createFromOptions(vision, opts("GPU"));
-    } catch (e) {
-      console.warn("GPU 推理不可用，回退 CPU", e);
-      // GPU 失败后需要重新获取 wasm 文件集，否则 GPU 上下文可能已污染
-      const visionCpu = await FilesetResolver.forVisionTasks("./vendor/mediapipe/wasm");
-      handLandmarker = await HandLandmarker.createFromOptions(visionCpu, opts("CPU"));
-    }
-    modelOk = true;
-    setStatus("手势识别已就绪 · 点击开启摄像头", "ready");
-  } catch (err) {
-    console.error("手势模型加载失败", err);
-    modelOk = false;
-    setStatus("手势模型加载失败 · 请刷新重试或使用漫游模式", "error");
-    showToast("手势模型加载失败，请刷新页面重试", 4500);
+  };
+  return createLandmarkerTracked(HandLandmarker.createFromOptions(vision, opts), ms, "create_" + delegate);
+}
+
+async function loadHandModel() {
+  modelOk = false;
+  modelProgressText = "准备手势组件…";
+  const bundleOk = await loadVisionBundle();
+  if (!bundleOk) {
+    modelProgressText = "";
+    setStatus("手势组件加载失败 · 点「手势」重试", "error");
+    return false;
   }
-  return modelOk;
+  let bytes;
+  try {
+    bytes = await getModelBytes();
+  } catch (e) {
+    modelProgressText = "";
+    setStatus("模型下载失败 · 点「手势」重试", "error");
+    return false;
+  }
+  const cdnWasm = "https://cdn.jsdelivr.net/gh/yanglingyun520/yanglingyun520.github.io@main/vendor/mediapipe/wasm";
+  const wasmBases = ["./vendor/mediapipe/wasm", cdnWasm];
+  for (let i = 0; i < wasmBases.length; i++) {
+    const base = wasmBases[i];
+    try {
+      modelProgressText = "加载手势引擎（快好了）…";
+      const vision = await withTimeout(FilesetResolver.forVisionTasks(base), 25000, "wasm_resolve");
+      try {
+        modelProgressText = "初始化手势引擎…";
+        handLandmarker = await createHlWithTimeout(vision, bytes, "GPU", 38000);
+      } catch (eg) {
+        if (!handLandmarker) {
+          console.warn("GPU 引擎初始化失败/超时，回退 CPU", eg && eg.message);
+          modelProgressText = "切换兼容模式加载…";
+          const visionCpu = await withTimeout(FilesetResolver.forVisionTasks(base), 20000, "wasm_resolve_cpu");
+          handLandmarker = await createHlWithTimeout(visionCpu, bytes, "CPU", 35000);
+        }
+      }
+      if (handLandmarker) {
+        modelOk = true;
+        modelProgressText = "";
+        setStatus("手势识别已就绪", "ready");
+        return true;
+      }
+    } catch (err) {
+      handLandmarker = null;
+      console.warn("WASM 源加载失败，换下一个源", base, err && err.message);
+      modelProgressText = "切换加速线路加载…";
+    }
+  }
+  modelProgressText = "";
+  modelOk = false;
+  setStatus("手势模型加载失败 · 点「手势」可重试", "error");
+  return false;
 }
 // 懒加载：默认不下载手势模型，只有用户主动开启摄像头时才加载
 setStatus("星光已就绪 · 只为你点亮", "ready");
@@ -895,6 +1005,11 @@ function drawTrail() {
    五、UI 状态更新
    ============================================================ */
 function updateHUD() {
+  if (stream && !handLandmarker) {
+    els.gestureTitle.textContent = "摄像头已开 · 手势准备中";
+    els.gestureSub.textContent = modelProgressText || "正在准备手势引擎，镜头画面已正常";
+    return;
+  }
   const label = {
     idle: ["等待手势", "张开手掌，让树在光里舒展", 0.15],
     fist: ["握拳 · 聚合", "星光收拢，化作一棵圣诞树", 1 - gesture.openness],
@@ -1277,77 +1392,144 @@ function enterExperience(withCamera) {
   // 进入圣诞树后后台静默备好手势模型（不弹摄像头权限、不打扰看树），让她之后点「手势」秒开
   if (!__modelPreloadTimer) {
     __modelPreloadTimer = setTimeout(() => {
-      if (!modelOk && !stream) ensureModel().catch(() => {});
-    }, 3200);
+      // 只悄悄缓存模型字节（走加速 CDN 约 1~3 秒），不提前初始化 WASM 或抢 GPU，点摄像头时秒就绪
+      if (!cachedModelBytes) getModelBytes().catch(() => {});
+    }, 3500);
   }
+}
+
+async function requestCameraStream() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error("NO_GETUSERMEDIA");
+  }
+  const gum = (c) => withTimeout(navigator.mediaDevices.getUserMedia(c), 22000, "gum");
+  try {
+    return await gum({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+  } catch (e) {
+    if (e && (e.name === "NotAllowedError" || e.name === "SecurityError" || String(e.message || "").startsWith("TIMEOUT_gum"))) throw e;
+    return await gum({ video: true, audio: false });
+  }
+}
+
+function bindStreamLifecycle(s) {
+  try {
+    s.getVideoTracks().forEach(tr => {
+      tr.addEventListener("ended", () => {
+        if (stream !== s) return;
+        try { s.getTracks().forEach(t => t.stop()); } catch (_) {}
+        stream = null;
+        root.classList.remove("is-live");
+        els.cameraPanel.classList.remove("is-visible", "is-tracking", "is-live");
+        els.cameraPanel.classList.add("is-collapsed");
+        els.webcam.classList.remove("is-playing");
+        try { els.webcam.srcObject = null; } catch (_) {}
+        syncCamToggleUI();
+        showToast("摄像头已关闭 · 想玩手势再点「手势」", 2600);
+      });
+    });
+  } catch (_) {}
 }
 
 async function startCamera() {
+  try { if (window.__glassMusic) window.__glassMusic.playNow(); } catch (e) {}
+  if (!__giftEntered) { enterExperience(false); dismissWelcome(); }
+
+  // 已经开着摄像头：把小窗展开；若手势模型还没好，继续加载模型（不用重新开摄像头）
+  if (stream) {
+    els.cameraPanel.classList.add("is-visible", "is-live");
+    els.cameraPanel.classList.remove("is-collapsed");
+    root.classList.add("is-live");
+    startLoop();
+    syncCamToggleUI();
+    if (handLandmarker) {
+      showToast("摄像头已经开着啦 · 伸手到镜头前试试 ✦", 2600);
+    } else {
+      showToast("镜头画面已开 · 手势引擎加载中…", 2800);
+      ensureModel();
+    }
+    return;
+  }
+
   if (startingCamera) {
-    showToast("摄像头正在准备中，马上就好…", 2600);
+    showToast("摄像头开启中，若弹出权限框请点「允许」…", 2800);
     return;
   }
   startingCamera = true;
+  syncCamToggleUI();
+  const setDemoBtn = (t) => { if (els.startDemo) els.startDemo.textContent = t; };
+  setDemoBtn("正在开启摄像头…");
+  setStatus("正在请求摄像头权限…");
+
   try {
-    if (stream) {
-      enterExperience(true);
-      startLoop();
-      showToast("摄像头已经开着啦 · 伸手到镜头前试试 ✦", 2800);
-      return;
-    }
-    // 先立刻进入圣诞树并播放《玻璃》，模型在后台加载，绝不让她在封面干等十几秒
-    try { if (window.__glassMusic) window.__glassMusic.playNow(); } catch (e) {}
-    if (!__giftEntered) { enterExperience(false); dismissWelcome(); }
-  
-    const setDemoBtn = (t) => { if (els.startDemo) els.startDemo.textContent = t; };
-    // 模型未就绪时先等待，而不是静默无响应
+    // 同步（await 之前）发起 getUserMedia：保留浏览器用户手势上下文，权限框必定弹
+    const s = await requestCameraStream();
+    stream = s;
+    els.webcam.muted = true;
+    els.webcam.setAttribute("playsinline", "");
+    els.webcam.setAttribute("webkit-playsinline", "");
+    els.webcam.srcObject = s;
+    const pp = els.webcam.play();
+    if (pp && pp.catch) pp.catch(() => {});
+    els.webcam.classList.add("is-playing");
+    els.cameraPanel.classList.add("is-live");
+    if (els.videoPlaceholder) els.videoPlaceholder.style.opacity = "0";
+    lastVideoTime = -1;
+    bindStreamLifecycle(s);
+
+    // 立刻进入手势模式：画面先出、手势栏出现，绝不干等模型下载
+    enterExperience(true);
+    els.cameraPanel.classList.add("is-visible", "is-live");
+    els.cameraPanel.classList.remove("is-collapsed");
+    startLoop();
+    syncCamToggleUI();
+
     if (!handLandmarker) {
+      modelProgressText = modelProgressText || "准备手势引擎…";
+      showToast("摄像头开啦 · 手势引擎加载中，马上就能玩 ✦", 3000);
       setDemoBtn("手势模型加载中…");
-      setStatus("手势模型加载中，请稍候…");
-      if (els.loadStatus) els.loadStatus.style.display = "";
-      const ok = await ensureModel();
-      if (!ok || !handLandmarker) {
+      ensureModel().then(ok => {
         setDemoBtn("开启摄像头 · 玩手势");
-        showToast("手势模型没加载好，稍后再点右上角「手势」重试", 4200);
-        if (!__giftEntered) enterExperience(false);
-        return;
-      }
-    }
-  
-    setDemoBtn("正在开启摄像头…");
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: false,
+        if (ok && handLandmarker) {
+          showToast("手势好啦 · 握拳聚合 / 张开散开 / OK许愿 / 比心试试 ✦", 3600);
+        } else {
+          showToast("镜头画面正常，手势引擎没加载好：点右上角「手势」重试", 4600);
+        }
+        syncCamToggleUI();
       });
-      els.webcam.srcObject = stream;
-      await els.webcam.play();
-      els.overlay.width = els.webcam.videoWidth || 1280;
-      els.overlay.height = els.webcam.videoHeight || 720;
-      els.webcam.classList.add("is-playing");
-      lastVideoTime = -1;
-      enterExperience(true);
-      startLoop();
-      showToast("摄像头开啦 · 握拳聚合 / 张开散开 / OK许愿 / 比心试试 ✦", 4200);
-    } catch (e) {
-      console.error(e);
-      showToast("摄像头没开成（检查权限或换个浏览器试试），可以先看树和情书", 4200);
-      if (!__giftEntered) enterExperience(false);
+    } else {
+      setDemoBtn("开启摄像头 · 玩手势");
+      showToast("摄像头开啦 · 握拳聚合 / 张开散开 / OK许愿 / 比心试试 ✦", 3800);
     }
+  } catch (e) {
+    console.warn("startCamera error", e);
+    const reason = e && e.name;
+    const msg = String(e && e.message || "");
     setDemoBtn("开启摄像头 · 玩手势");
+    if (reason === "NotAllowedError" || reason === "SecurityError") {
+      showToast("摄像头权限被拒了 · 点浏览器地址栏左侧图标允许摄像头后再点「手势」", 5200);
+      setStatus("权限未允许 · 允许后点「手势」");
+    } else if (msg.indexOf("TIMEOUT_gum") === 0) {
+      showToast("摄像头权限请求超时了 · 点右上角「手势」再试一次", 4200);
+      setStatus("权限请求超时 · 点「手势」重试");
+    } else if (reason === "NotFoundError" || reason === "OverconstrainedError") {
+      showToast("没找到可用摄像头设备，看树和情书不受影响", 4200);
+      setStatus("未检测到摄像头");
+    } else {
+      showToast("摄像头暂时没开成，点右上角「手势」再试一次", 4000);
+      setStatus("摄像头未开启 · 点「手势」重试");
+    }
+    if (!__giftEntered) enterExperience(false);
   } finally {
     startingCamera = false;
+    syncCamToggleUI();
   }
 }
 
-// 主按钮：手动点一下直接秒进圣诞树（不开摄像头、不下载模型、绝不卡）
+// 封面主按钮与次按钮：都手动进入并开启摄像头（模型后台加载，画面秒出）
 els.startCamera.addEventListener("click", (e) => {
   e.preventDefault();
-  try { if (window.__glassMusic) window.__glassMusic.playNow(); } catch (err) {}
-  enterExperience(false);
-  dismissWelcome();
+  startCamera();
 });
-// 次按钮：想玩手势（握拳/张开/OK/比心）再开摄像头
 els.startDemo.addEventListener("click", (e) => {
   e.preventDefault();
   startCamera();
@@ -1359,19 +1541,25 @@ function syncCamToggleUI() {
   els.cameraToggle.classList.toggle("is-cam-on", on);
   els.cameraToggle.title = on ? "手势追踪中（点击收起/展开小窗）" : "开启摄像头玩手势";
   const sp = els.cameraToggle.querySelector("span");
-  if (sp) sp.textContent = on ? "手势开" : "手势";
+  if (sp) sp.textContent = on ? "手势开" : (startingCamera ? "开启中" : "手势");
+  const qt = document.getElementById("cam-quick-text");
+  if (qt && !stream) qt.textContent = startingCamera ? "正在开启摄像头…" : "📷 开启手势互动";
 }
 els.cameraToggle.addEventListener("click", () => {
   if (stream) {
     els.cameraPanel.classList.toggle("is-visible");
     setTimeout(syncCamToggleUI, 30);
   } else {
-    setStatus(handLandmarker ? "点击开启摄像头" : "手势模型加载中…", handLandmarker ? "ready" : "");
     startCamera();
   }
 });
+const camQuickBtn = document.getElementById("cam-quick-btn");
+if (camQuickBtn) camQuickBtn.addEventListener("click", (e) => { e.preventDefault(); startCamera(); });
 setInterval(syncCamToggleUI, 600);
-els.cameraClose.addEventListener("click", () => els.cameraPanel.classList.remove("is-visible"));
+els.cameraClose.addEventListener("click", () => {
+  els.cameraPanel.classList.remove("is-visible");
+  syncCamToggleUI();
+});
 
 // 手势训练师：初始化面板 + 顶栏入口
 initTrainer();
@@ -1408,10 +1596,21 @@ document.addEventListener("fullscreenchange", () => {
 function startLoop() {
   if (loopRunning) return;
   loopRunning = true;
+  let lastLoadHintAt = 0;
 
   function frame(t) {
     requestAnimationFrame(frame);
-    if (!stream || !handLandmarker || els.webcam.readyState < 2) return;
+    if (!stream || els.webcam.readyState < 2) return;
+    if (!handLandmarker) {
+      if (t - lastLoadHintAt > 350) {
+        lastLoadHintAt = t;
+        if (els.videoPlaceholder) els.videoPlaceholder.style.opacity = "0";
+        if (els.gestureTitle) els.gestureTitle.textContent = "摄像头已开 · 手势准备中";
+        if (els.gestureSub) els.gestureSub.textContent = modelProgressText || "正在准备手势引擎，镜头画面已正常";
+        if (els.gestureMeter) els.gestureMeter.style.transform = "scaleX(0.5)";
+      }
+      return;
+    }
     if (els.webcam.currentTime === lastVideoTime) return;
     lastVideoTime = els.webcam.currentTime;
 

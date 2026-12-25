@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#030b08">
 <title>亲爱的小咩 · 圣诞快乐</title>
-<link rel="stylesheet" href="./styles.css?v=20261225m">
+<link rel="stylesheet" href="./styles.css?v=20261225s">
 
 <!-- Three.js 模块映射：全部指向本地 vendor，彻底摆脱 CDN，离线可用 -->
 <script type="importmap">
@@ -271,6 +271,7 @@
     </div>
     <div class="gesture-pill__meter"><i id="gesture-meter"></i></div>
   </div>
+  <button class="cam-quick-btn" id="cam-quick-btn" type="button" aria-label="开启摄像头玩手势"><i class="cam-quick-dot"></i><span id="cam-quick-text">📷 开启手势互动</span></button>
 
   <div class="move-hint">移动手掌，让光追随你的轨迹 ✦</div>
 
@@ -421,7 +422,7 @@
       </button>
     </div>
     <div class="video-wrap">
-      <video id="webcam" autoplay playsinline muted></video>
+      <video id="webcam" autoplay playsinline webkit-playsinline muted></video>
       <canvas id="hand-overlay"></canvas>
       <div class="video-placeholder" id="video-placeholder">
         <span class="video-placeholder__ring"></span>
@@ -653,7 +654,7 @@
   </div>
 </div>
 
-<script type="module" src="./app.js?v=20261225n"></script>
+<script type="module" src="./app.js?v=20261225s"></script>
 <script type="module" src="./love-fx.js?v=20261225r"></script>
 <script>
 (function () {

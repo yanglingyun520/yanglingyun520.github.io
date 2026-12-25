@@ -3831,3 +3831,39 @@ html.viewer-open #love-fx-canvas, body.viewer-open #love-fx-canvas,
   color: transparent !important;
   white-space: nowrap;
 }
+
+/* v20261225s 摄像头最终版：手机「手势」文字可见 + 未开摄像头时顶部夜空快捷入口 */
+#camera-toggle { width: auto !important; min-width: 34px !important; }
+#camera-toggle span { display: inline !important; font-size: 11px !important; }
+.cam-quick-btn {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 24;
+  display: none;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 152, 198, 0.42);
+  background: rgba(42, 16, 32, 0.66);
+  color: #ffd6e8;
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  box-shadow: 0 6px 24px rgba(255, 100, 165, 0.16);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 240ms ease, background 200ms ease, transform 200ms ease;
+}
+.cam-quick-btn:hover { background: rgba(62, 22, 46, 0.78); }
+.cam-quick-btn:active { transform: translateX(-50%) scale(0.97); }
+.is-entered:not(.is-live) #cam-quick-btn { display: inline-flex; }
+#experience.is-cinema #cam-quick-btn, .viewer-open #cam-quick-btn { display: none !important; }
+.cam-quick-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: #ff7fb8; box-shadow: 0 0 8px #ff7fb8;
+  animation: camHintPulse 2s ease-in-out infinite;
+}
