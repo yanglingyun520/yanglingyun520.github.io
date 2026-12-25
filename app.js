@@ -495,7 +495,22 @@ async function loadHandModel() {
   setStatus("手势模型加载失败 · 点「手势」可重试", "error");
   return false;
 }
-// 懒加载：默认不下载手势模型，只有用户主动开启摄像头时才加载
+// 页面空闲时悄悄把 CDN 上的模型与 WASM 文件拉进浏览器 HTTP 缓存（不跑推理、不占 GPU），点进去时加载快一倍
+(function warmVisionHttpCache() {
+  setTimeout(() => {
+    const base = "https://cdn.jsdelivr.net/gh/yanglingyun520/yanglingyun520.github.io@main";
+    const urls = [
+      base + "/hand_landmarker.task",
+      base + "/vendor/mediapipe/wasm/vision_wasm_internal.wasm",
+      base + "/vendor/mediapipe/wasm/vision_wasm_nosimd_internal.wasm",
+    ];
+    urls.forEach((u) => {
+      try {
+        fetch(u, { cache: "force-cache", mode: "cors" }).then(r => { if (r && r.ok) return r.arrayBuffer(); return null; }).catch(() => {});
+      } catch (_) {}
+    });
+  }, 3000);
+})();
 setStatus("星光已就绪 · 只为你点亮", "ready");
 
 /* ============================================================
@@ -585,9 +600,9 @@ function classifyHand(lm, handIdx) {
   pointStates[handIdx] = point;
 
   // ⑤ 捏合：拇指食指尖贴近（非握拳非OK非比心）
-  const pinchStrict = !fist && !ok && !heart && pinchRatio < 0.36;
+  const pinchStrict = !fist && !ok && !heart && pinchRatio < 0.36 && wristRatios[0] > 1.15 && wristRatios[1] > 1.25;
   const wasPinch = pinchStates[handIdx];
-  let pinch = wasPinch ? (pinchRatio < 0.5 && !fist && !ok && !heart) : pinchStrict;
+  let pinch = wasPinch ? (pinchRatio < 0.5 && !fist && !ok && !heart && wristRatios[0] > 1.12) : pinchStrict;
   if (pinchStrict) pinchSince[handIdx] = tHand;
   else if (wasPinch && tHand - pinchSince[handIdx] > HYST_HOLD_MS) pinch = false;
   pinchStates[handIdx] = pinch;
