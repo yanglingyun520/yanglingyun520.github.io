@@ -931,7 +931,7 @@ function openViewer(rec) {
 
   els.viewerImage.src = rec.src;
   els.viewerTitle.textContent = rec.caption || "圣诞回忆";
-  els.viewerDesc.textContent = rec.isPortrait ? "你就是我抬头就能看见的光。" : "想和你一起收藏的每一个瞬间。";
+  els.viewerDesc.textContent = rec.desc || (rec.isPortrait ? "你就是我抬头就能看见的光。" : "想和你一起收藏的每一个瞬间。");
   els.viewer.classList.add("is-open");
   root.classList.add("viewer-open");
 
@@ -1100,7 +1100,8 @@ async function loadLocalPhotos() {
       const existing = new Set(photos.map(p => p.src));
       for (const item of list) {
         if (!item || !item.url || existing.has(item.url)) continue;
-        addPhoto(item.url, item.name || "圣诞回忆");
+        const rec = addPhoto(item.url, item.name || "圣诞回忆");
+        if (item.desc) rec.desc = item.desc;
         existing.add(item.url);
       }
       return;
