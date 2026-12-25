@@ -13,7 +13,7 @@
   const letterDone = $("love-letter-done");
   const noteEntry = $("love-note-entry");
 
-  const V = "20261225h";
+  const V = "20261225i";
   const SFX_URLS = {
     tap: "./audio/glass-tap.mp3?v=" + V,
     chime: "./audio/glass-chime.mp3?v=" + V,
@@ -66,18 +66,19 @@
       if (!sfxPool[key]) {
         sfxPool[key] = [];
         sfxCursor[key] = 0;
-        for (let i = 0; i < (perKey || 3); i++) sfxPool[key].push(makePoolItem(key));
       }
+      const target = perKey || 3;
+      while (sfxPool[key].length < target) sfxPool[key].push(makePoolItem(key));
     });
   }
 
-  // 开场先把最小的 glass-tap 准备好（18KB），保证点第一下就有清脆玻璃声
-  ensureSfxPool(["tap"], 3);
+  // 开场只拉 1 个最小的 glass-tap（18KB），只开 1 个连接不抢歌曲带宽
+  ensureSfxPool(["tap"], 1);
 
   function loadSecondarySfx() {
     if (sfxSecondaryLoaded) return;
     sfxSecondaryLoaded = true;
-    ensureSfxPool(["chime", "wind", "sparkle"], 3);
+    ensureSfxPool(["tap", "chime", "wind", "sparkle"], 3);
   }
 
   function playSfx(key, rate, vol, delay) {

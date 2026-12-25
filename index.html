@@ -28,14 +28,25 @@
   var bgm = document.getElementById('glass-bgm');
   if (!bgm) return;
   var VOL = 0.85;
+  var BASE_SRC = './audio/glass-song.mp3?v=20261225h';
   var musicOn = true;
-  bgm.loop = true;
-  bgm.volume = VOL;
-  bgm.muted = false;
+  var needReload = false;
 
   function isEntered() {
     var exp = document.getElementById('experience');
     return !!(exp && exp.classList.contains('is-entered'));
+  }
+
+  function earlyEnterVisual() {
+    var exp = document.getElementById('experience');
+    var intro = document.getElementById('intro');
+    if (exp) exp.classList.add('is-entered');
+    if (intro) {
+      intro.classList.add('is-leaving');
+      intro.style.pointerEvents = 'none';
+      intro.style.display = 'none';
+    }
+    window.__earlyEntered = true;
   }
 
   function syncUI() {
@@ -56,15 +67,27 @@
 
   function playNow() {
     if (!musicOn) return false;
-    bgm.muted = false;
-    bgm.volume = VOL;
-    bgm.loop = true;
-    if (!bgm.paused && !bgm.ended) { syncUI(); return true; }
-    var p;
-    try { p = bgm.play(); } catch (e) { syncUI(); return false; }
-    if (p && typeof p.then === 'function') {
-      p.then(function () { bgm.volume = VOL; syncUI(); }).catch(function () { syncUI(); });
-    }
+    try {
+      // 自愈关键：HTML <audio> 遇到网络抖动/断流进入 error 或 networkState===3(NETWORK_NO_SOURCE) 后，
+      // 直接调 play() 永远无效，必须换 URL 重新 load() 并在当前手势里立刻 play()
+      if (needReload || bgm.error || bgm.networkState === 3) {
+        needReload = false;
+        try { bgm.pause(); } catch (e) {}
+        try { bgm.src = BASE_SRC + '&r=' + Date.now(); } catch (e) {}
+        try { bgm.load(); } catch (e) {}
+      }
+      bgm.muted = false;
+      bgm.volume = VOL;
+      bgm.loop = true;
+      if (!bgm.paused && !bgm.ended) { syncUI(); return true; }
+      var p = bgm.play();
+      if (p && typeof p.then === 'function') {
+        p.then(function () { bgm.volume = VOL; needReload = false; syncUI(); }).catch(function (err) {
+          if (err && err.name !== 'NotAllowedError') needReload = true;
+          syncUI();
+        });
+      }
+    } catch (e) { needReload = true; }
     syncUI();
     return true;
   }
@@ -85,13 +108,31 @@
     syncUI();
   }
 
-  // 捕获阶段在任何隐藏封面的逻辑之前同步执行 .play()，绝不被浏览器收回手势权限
+  // 捕获阶段在任何隐藏封面的逻辑之前同步执行 .play()，覆盖所有手机浏览器认可的触发时机
   function onAnyGesture() {
     if (musicOn && bgm.paused) playNow();
   }
   ['pointerdown', 'touchstart', 'touchend', 'click'].forEach(function (evName) {
     window.addEventListener(evName, onAnyGesture, true);
   });
+
+  // 封面主按钮与封面空白：用委托绑定，哪怕脚本在顶部执行也能接到；即使 app.js 没下载完也立刻进画面放歌
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || typeof t.closest !== 'function') return;
+    if (t.closest('#start-camera')) {
+      musicOn = true;
+      playNow();
+      earlyEnterVisual();
+    } else if (t.closest('#start-demo')) {
+      musicOn = true;
+      playNow();
+    } else if (t.closest('#intro') && !t.closest('button') && !isEntered()) {
+      musicOn = true;
+      playNow();
+      earlyEnterVisual();
+    }
+  }, true);
 
   // 顶部音乐按钮统一走这里（拦截冒泡，防止被其它模块重复切换）
   document.addEventListener('click', function (e) {
@@ -104,14 +145,15 @@
     }
   }, true);
 
-  // 提示条本身也可点击直接放歌
   document.addEventListener('click', function (e) {
     var t = e.target && e.target.closest && e.target.closest('#music-tap-hint');
     if (t) { e.preventDefault(); e.stopPropagation(); musicOn = true; playNow(); }
   }, true);
 
+  bgm.addEventListener('error', function () { needReload = true; syncUI(); });
   bgm.addEventListener('play', syncUI);
   bgm.addEventListener('playing', function () {
+    needReload = false;
     syncUI();
     try {
       if ('mediaSession' in navigator && window.MediaMetadata) {
@@ -130,6 +172,10 @@
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && musicOn && bgm.paused) { try { playNow(); } catch (e) {} }
   });
+  // 3 秒看门狗：若歌曲进入过页面后意外卡住或被暂停，自动尝试恢复；失败也会在下一次点屏幕时立即补上
+  setInterval(function () {
+    if (musicOn && bgm.paused && isEntered()) playNow();
+  }, 3000);
 
   try { bgm.load(); } catch (e) {}
   syncUI();
@@ -590,8 +636,8 @@
   </div>
 </div>
 
-<script type="module" src="./app.js?v=20261225h"></script>
-<script type="module" src="./love-fx.js?v=20261225h"></script>
+<script type="module" src="./app.js?v=20261225i"></script>
+<script type="module" src="./love-fx.js?v=20261225i"></script>
 <script>
 (function () {
   var lines = [

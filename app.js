@@ -1206,10 +1206,11 @@ function enterExperience(withCamera) {
   els.cameraPanel.classList.toggle("is-visible", withCamera);
   els.cameraPanel.classList.toggle("is-collapsed", !withCamera);
   // 先让开场瞬间隐藏，再异步初始化3D，避免场景构建阻塞开场导致“卡在封面”
+  // 延后 220ms 建 3D：先让 touchend / click 干净派发并启动歌曲播放，避免 WebGL 编译占满主线程把首次播放吞掉
   setTimeout(() => {
     try { bootScene(); } catch (e) { console.warn("bootScene", e); }
     try { loadLocalPhotos(); } catch (e) { console.warn("loadLocalPhotos", e); }
-  }, 60);
+  }, 220);
   showWelcomeOnce();
 }
 
@@ -1380,3 +1381,9 @@ console.log("✅ 全部交互已绑定");
     try { window.__nextBlessing && window.__nextBlessing(); } catch (e) {}
   });
 })();
+
+// 若她在 app.js 模块下载完成前就点了封面进入，这里补齐 3D 场景初始化
+if (!__giftEntered && (window.__earlyEntered || root.classList.contains("is-entered"))) {
+  try { enterExperience(false); dismissWelcome(); } catch (e) {}
+}
+window.__appReady = true;
