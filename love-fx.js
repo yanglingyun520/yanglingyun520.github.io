@@ -307,13 +307,13 @@ import { gesture } from "./store.js";
 
   // ---------------- 4. 指尖弹字「小咩我爱你 + 小爱心」 ----------------
   const TAP_PALETTES = [
-    { top: "#ffb8d6", bot: "#ff4f93", glow: "rgba(255,90,160,0.8)", heart: "#ff5c9e" },
-    { top: "#ffd2d8", bot: "#ff5c74", glow: "rgba(255,92,116,0.8)", heart: "#ff5c74" },
-    { top: "#ead4ff", bot: "#b26bff", glow: "rgba(178,107,255,0.8)", heart: "#b26bff" },
-    { top: "#fff0c2", bot: "#ffad42", glow: "rgba(255,180,80,0.8)", heart: "#ffad42" },
-    { top: "#ffd5c2", bot: "#ff7158", glow: "rgba(255,113,88,0.8)", heart: "#ff7158" },
-    { top: "#d4f1ff", bot: "#ff7eb9", glow: "rgba(255,126,185,0.8)", heart: "#ff7eb9" },
-    { top: "#ffc4e3", bot: "#ff2f6d", glow: "rgba(255,47,109,0.8)", heart: "#ff2f6d" },
+    { top: "#ffe0ee", bot: "#ff3d8c", glow: "rgba(255,80,155,0.85)", heart: "#ff4d94" },   // 樱花桃粉
+    { top: "#ffd0e4", bot: "#ff2e63", glow: "rgba(255,60,110,0.85)", heart: "#ff3366" },   // 玫红热恋
+    { top: "#f0d6ff", bot: "#b565ff", glow: "rgba(180,100,255,0.85)", heart: "#c06bff" },  // 梦幻星黛紫
+    { top: "#ffe6d1", bot: "#ff7b54", glow: "rgba(255,120,80,0.85)", heart: "#ff7a59" },   // 蜜桃橘粉
+    { top: "#d8ecff", bot: "#ff6bb3", glow: "rgba(255,110,180,0.85)", heart: "#ff6bb3" },  // 冰蓝粉糖
+    { top: "#ffe3f0", bot: "#ff66b8", glow: "rgba(255,100,185,0.85)", heart: "#ff66b8" },  // 甜心芭比粉
+    { top: "#fff3c9", bot: "#ff5c8a", glow: "rgba(255,100,140,0.85)", heart: "#ff5c8a" },  // 奶金草莓粉
   ];
 
   const texts = [];
@@ -323,34 +323,41 @@ import { gesture } from "./store.js";
   let totalTapSpawns = 0;
 
   function spawnBurstParticles(x, y, palette, count, power) {
-    const colors = [palette.heart, palette.top, palette.bot, "#ffe6f0"];
+    const colors = [palette.heart, palette.top, "#ffd6e8", "#ffffff"];
+    const now = performance.now();
     for (let i = 0; i < count; i++) {
-      const ang = (i / count) * Math.PI * 2 + rand(-0.25, 0.25);
-      const sp = rand(70, power || 210);
+      // Mostly spray upward and outward from the group edges, avoiding the text core
+      const ang = -Math.PI * 0.5 + rand(-1.35, 1.35);
+      const sp = rand(90, power || 200);
       particles.push({
-        x, y,
-        vx: Math.cos(ang) * sp,
-        vy: Math.sin(ang) * sp - rand(20, 70),
-        g: 260,
-        drag: 0.975,
-        size: rand(5, 11),
-        rot: rand(0, Math.PI * 2),
-        vr: rand(-5, 5),
-        age: 0,
-        life: rand(0.75, 1.35),
+        kind: "burst", ox: x + rand(-70, 70), oy: y + rand(-6, 6),
+        vx0: Math.cos(ang) * sp, vy0: Math.sin(ang) * sp - 20,
+        k: 3.4, grav: 330,
+        size: rand(3.8, 7.5),
+        rot0: rand(0, Math.PI * 2), vr: rand(-4, 4),
+        bornAt: now, life: rand(0.7, 1.15),
         color: colors[i % colors.length],
-        type: i % 4 === 0 ? "sparkle" : "heart",
-        fall: false,
+        type: i % 5 === 0 ? "sparkle" : "heart",
       });
     }
   }
 
+  let lastPaletteIdx = -1;
+  let lastAngleSign = 0;
   function spawnTapLove(x, y) {
-    const pal = TAP_PALETTES[Math.floor(Math.random() * TAP_PALETTES.length)];
-    const baseAngle = rand(-0.36, 0.36); // 约 -20.6° ~ +20.6° 随机倾斜
-    const size = W < 600 ? rand(24, 33) : rand(28, 38);
+    let palIdx = Math.floor(Math.random() * TAP_PALETTES.length);
+    if (palIdx === lastPaletteIdx) palIdx = (palIdx + 1 + Math.floor(Math.random() * (TAP_PALETTES.length - 1))) % TAP_PALETTES.length;
+    lastPaletteIdx = palIdx;
+    const pal = TAP_PALETTES[palIdx];
+    // Alternate tilt direction with random jitter: left-slant -> right-slant -> random
+    let baseAngle;
+    if (lastAngleSign === 0) baseAngle = rand(-0.38, 0.38);
+    else if (lastAngleSign > 0) baseAngle = rand(-0.38, -0.12);
+    else baseAngle = rand(0.12, 0.38);
+    lastAngleSign = baseAngle >= 0 ? 1 : -1;
+    const size = W < 600 ? rand(25, 32) : rand(30, 38);
     const chars = ["小", "咩", "我", "爱", "你"];
-    const step = size * 1.06;
+    const step = size * 1.13;
     const totalW = step * (chars.length - 1) + size * 1.55;
     const startX = -totalW / 2 + step / 2;
     const glyphs = chars.map((ch, i) => ({
@@ -458,7 +465,7 @@ import { gesture } from "./store.js";
       const beat = 1 + 0.22 * Math.pow(Math.max(0, Math.sin(hLa * 8.5)), 4);
       const hs = g.size * 0.62 * hPop * beat;
       traceHeartPath(ctx, g.heartDx, -g.size * 0.06, hs, 0.18);
-      const hg = ctx.createLinearGradient(0, -hs, 0, hs);
+      const hg = ctx.createLinearGradient(g.heartDx, -g.size * 0.06 - hs, g.heartDx, -g.size * 0.06 + hs);
       hg.addColorStop(0, "#ffe3ee");
       hg.addColorStop(0.35, g.pal.heart);
       hg.addColorStop(1, g.pal.bot);
@@ -475,116 +482,134 @@ import { gesture } from "./store.js";
     return true;
   }
 
-  // ---------------- 5. 比心爱的告白大秀：汇聚成心 → 扑通心跳 → 漫天绽放 ----------------
+  // ---------------- 5. 比心爱的告白大秀：汇聚成心 → 扑通心跳 → 漫天绽放（解析轨迹，掉帧不漂移） ----------------
   let activeShow = null;
   let heartShowCount = 0;
   let letterTimer = null;
 
-  function makeGatherParticles() {
+  function heartPoint(t) {
+    const x = 16 * Math.pow(Math.sin(t), 3);
+    const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+    return [x, y];
+  }
+
+  function buildHeartShow() {
     const arr = [];
     const isMobile = W < 720;
-    const targetWidth = isMobile ? W * 0.88 : Math.min(W * 0.42, 560);
-    const S = targetWidth / 32; // 爱心方程宽 32
+    const targetWidth = isMobile ? W * 0.9 : Math.min(W * 0.36, 720);
+    const S = targetWidth / 32;
     const cx = W * 0.5;
-    const cy = isMobile ? H * 0.4 : H * 0.44;
-    const palette = ["#ff5c9e", "#ff85b5", "#ffb8d4", "#ff3d7a", "#ffd6e6", "#ff9ec7", "#ffd08a"];
+    const cy = isMobile ? H * 0.39 : H * 0.43;
 
-    const pushP = (lx, ly, pr) => {
+    const pushP = (lx, ly, pr, colors, withStroke, baseAlpha) => {
       const ang = Math.random() * Math.PI * 2;
-      const R = Math.hypot(W, H) * rand(0.62, 0.92);
+      const R = Math.hypot(W, H) * rand(0.62, 0.95);
       const sx = cx + Math.cos(ang) * R;
       const sy = cy + Math.sin(ang) * R;
-      const mx = (sx + cx + lx * S) * 0.5 + rand(-120, 120);
-      const my = (sy + cy + ly * S) * 0.5 + rand(-120, 120);
+      const tx = lx * S, ty = ly * S;
+      const mx = (sx + cx + tx) * 0.5 + rand(-130, 130);
+      const my = (sy + cy + ty) * 0.5 + rand(-130, 130);
       arr.push({
-        sx, sy, mx, my,
-        lx, ly,
-        x: sx, y: sy,
+        sx, sy, mx, my, lx, ly, tx, ty,
         pr,
-        color: palette[Math.floor(Math.random() * (Math.random() < 0.1 ? palette.length : 6))],
-        delay: rand(0, 0.3),
+        color: colors[Math.floor(Math.random() * colors.length)],
+        withStroke: !!withStroke,
+        baseAlpha: baseAlpha || 1,
+        delay: rand(0, 0.32),
         phase: rand(0, Math.PI * 2),
-        // 绽放后参数
-        vx: 0, vy: 0, vr: rand(-3.2, 3.2), rot: rand(-0.6, 0.6),
-        life: rand(3.2, 4.8), free: false, age: 0,
-        sparkle: Math.random() < 0.14,
+        // burst analytic params
+        ox: 0, oy: 0,
+        vx0: 0, vy0: 0,
+        life: rand(4.4, 6.4),
+        sparkle: Math.random() < 0.1,
       });
     };
 
-    // 外层浓密轮廓
-    const outerN = 330;
+    // 外层主轮廓：艳粉/玫红大爱心粒子（粗轮廓，一眼看出巨型爱心）
+    const outerN = 380;
+    const outerColors = ["#ff3d88", "#ff5ea3", "#ff2b78", "#ff7ab5", "#ff4f96"];
     for (let i = 0; i < outerN; i++) {
-      const t = (i / outerN) * Math.PI * 2;
-      const x = 16 * Math.pow(Math.sin(t), 3);
-      const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
-      pushP(x + rand(-0.35, 0.35), y + rand(-0.35, 0.35), rand(5.2, 9.2));
+      const [hx, hy] = heartPoint((i / outerN) * Math.PI * 2);
+      pushP(hx + rand(-0.28, 0.28), hy + rand(-0.28, 0.28), rand(6.2, 9.8), outerColors, true, 1);
     }
-    // 内层镶边轮廓（双层立体感）
-    const innerN = 150;
+    // 内层镶边：浅粉/樱花粉小爱心，提亮轮廓层次
+    const innerN = 170;
+    const innerColors = ["#ffc2dc", "#ff9ec7", "#ffdbe9", "#ffb2d2"];
     for (let i = 0; i < innerN; i++) {
-      const t = (i / innerN) * Math.PI * 2;
-      const x = 16 * Math.pow(Math.sin(t), 3) * 0.8;
-      const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * 0.8;
-      pushP(x, y, rand(4.2, 6.8));
+      const [hx, hy] = heartPoint((i / innerN) * Math.PI * 2);
+      pushP(hx * 0.8, hy * 0.8, rand(4.5, 7.0), innerColors, true, 0.96);
     }
-    // 内部闪烁填充
-    for (let i = 0; i < 150; i++) {
-      const t = rand(0, Math.PI * 2);
-      const r = Math.sqrt(Math.random()) * 0.76;
-      const x = 16 * Math.pow(Math.sin(t), 3) * r;
-      const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * r;
-      pushP(x, y, rand(3.2, 5.8));
+    // 内部晶莹柔光填充
+    for (let i = 0; i < 170; i++) {
+      const [hx, hy] = heartPoint(rand(0, Math.PI * 2));
+      const r = Math.sqrt(Math.random()) * 0.72;
+      pushP(hx * r, hy * r, rand(3.4, 5.6), ["#ff6ea9", "#ff8cbe", "#ffb3d2", "#ffd166"], false, 0.78);
     }
-    return { arr, cx, cy, S };
+    return { age: 0, bornAt: performance.now(), exploded: false, beat1: false, beat2: false, cx, cy, S, parts: arr, freeParts: [] };
   }
 
-  function spawnLoveRain() {
-    const colors = ["#ff6ba8", "#ff93c2", "#ffc2dc", "#ff477e", "#ffd166", "#ffe3ef"];
-    for (let i = 0; i < 110; i++) {
+  function spawnLoveRain(explodeWallTime) {
+    const colors = ["#ff5c9e", "#ff85b8", "#ffc2dc", "#ff3d7e", "#ffd166", "#ffe6f0"];
+    for (let i = 0; i < 135; i++) {
+      const vy = rand(110, 230);
+      const delay = rand(0, 1.6);
+      const bornAt = explodeWallTime + delay * 1000;
       particles.push({
-        x: rand(0, W), y: rand(-H * 0.6, -20),
-        vx: rand(-18, 18), vy: rand(85, 185),
-        g: 0, drag: 1,
-        size: rand(7, 18),
-        rot: rand(-0.5, 0.5), vr: rand(-1.4, 1.4),
-        age: -rand(0, 2.8), life: rand(4.2, 6.0),
+        kind: "rain",
+        ox: rand(0, W), oy: rand(-H * 0.35, -30),
+        vy, sway: rand(0, Math.PI * 2), swayAmp: rand(16, 46), freq: rand(1.4, 2.6),
+        size: rand(7, 17),
+        rot0: rand(-0.4, 0.4), vr: rand(-1.2, 1.2),
+        bornAt, life: (H * 1.4) / vy + delay + 1.2,
         color: colors[Math.floor(Math.random() * colors.length)],
-        type: Math.random() < 0.18 ? "sparkle" : "heart",
-        sway: rand(0, Math.PI * 2), swayAmp: rand(18, 48),
+        type: Math.random() < 0.14 ? "sparkle" : "heart",
         fall: true,
       });
     }
     // 绽放中心放射星芒
-    for (let i = 0; i < 75; i++) {
+    for (let i = 0; i < 85; i++) {
       const ang = rand(0, Math.PI * 2);
-      const sp = rand(180, 560);
+      const sp = rand(260, 760);
       particles.push({
-        x: W * 0.5, y: W < 720 ? H * 0.4 : H * 0.44,
-        vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
-        g: 60, drag: 0.96,
-        size: rand(7, 16),
-        rot: rand(0, Math.PI), vr: rand(-2, 2),
-        age: 0, life: rand(1.2, 2.4),
-        color: Math.random() < 0.5 ? "#fff3d6" : "#ffc2de",
-        type: "sparkle", fall: false,
+        kind: "spark",
+        ox: W * 0.5, oy: W < 720 ? H * 0.39 : H * 0.43,
+        vx0: Math.cos(ang) * sp, vy0: Math.sin(ang) * sp,
+        k: 2.6, grav: 220,
+        size: rand(8, 17),
+        rot0: rand(0, Math.PI), vr: rand(-2.5, 2.5),
+        bornAt: explodeWallTime, life: rand(1.4, 2.6),
+        color: Math.random() < 0.5 ? "#fff3d6" : "#ffb9da",
+        type: "sparkle",
       });
     }
   }
 
+  function explodeShow(explodeWallTime) {
+    const s = activeShow;
+    if (!s || s.exploded) return;
+    s.exploded = true;
+    for (const p of s.parts) {
+      const px = s.cx + p.tx, py = s.cy + p.ty;
+      const dx = px - s.cx, dy = py - s.cy;
+      const dist = Math.max(20, Math.hypot(dx, dy));
+      const sp = rand(220, 480) + (dist / (s.S * 16)) * rand(90, 240);
+      p.ox = px; p.oy = py;
+      p.vx0 = (dx / dist) * sp + rand(-80, 80);
+      p.vy0 = (dy / dist) * sp * 0.8 + rand(-140, 30);
+      p.k = 2.0; p.grav = 95;
+      p.size = p.pr * 1.08;
+      p.rot0 = 0; p.vr = rand(-2.2, 2.2);
+      p.bornAt = explodeWallTime;
+      p.free = true;
+      s.freeParts.push(p);
+    }
+    spawnLoveRain(explodeWallTime);
+  }
+
   function playHeartShow() {
     heartShowCount++;
-    const { arr, cx, cy, S } = makeGatherParticles();
-    activeShow = {
-      age: 0,
-      bornAt: performance.now(),
-      exploded: false,
-      beat1: false,
-      beat2: false,
-      letterShown: false,
-      cx, cy, S,
-      parts: arr,
-      freeParts: [],
-    };
+    // 若上一场还在，清理未弹出的情书定时器（旧粒子自然消散，新一轮覆盖主舞台）
+    activeShow = buildHeartShow();
     playHeartShowSound();
     openLoveLetterDelayed();
     wakeLoop();
@@ -595,7 +620,7 @@ import { gesture } from "./store.js";
     letterTimer = setTimeout(() => {
       letterTimer = null;
       openLetter();
-    }, 2680);
+    }, 2750);
   }
 
   function openLetter() {
@@ -634,32 +659,30 @@ import { gesture } from "./store.js";
     }
   });
 
-  function updateShow(dt) {
+  function updateShow() {
     if (!activeShow) return;
     const s = activeShow;
     s.age = (performance.now() - s.bornAt) / 1000;
 
     if (s.age < 2.15) {
-      const hb = 1 + 0.14 * Math.exp(-Math.pow((s.age - 1.26) / 0.07, 2)) + 0.22 * Math.exp(-Math.pow((s.age - 1.68) / 0.09, 2));
+      const hb = 1 + 0.16 * Math.exp(-Math.pow((s.age - 1.26) / 0.07, 2)) + 0.25 * Math.exp(-Math.pow((s.age - 1.68) / 0.09, 2));
 
-      // 心跳冲击波圆环
       if (!s.beat1 && s.age >= 1.24) {
         s.beat1 = true;
-        rings.push({ x: s.cx, y: s.cy, age: 0, life: 0.85, r0: s.S * 17, color: "rgba(255,120,180," });
+        rings.push({ x: s.cx, y: s.cy, bornAt: s.bornAt + 1240, life: 0.9, r0: s.S * 16, color: "rgba(255,115,178," });
       }
       if (!s.beat2 && s.age >= 1.66) {
         s.beat2 = true;
-        rings.push({ x: s.cx, y: s.cy, age: 0, life: 0.95, r0: s.S * 18, color: "rgba(255,180,215," });
+        rings.push({ x: s.cx, y: s.cy, bornAt: s.bornAt + 1660, life: 1.0, r0: s.S * 17, color: "rgba(255,175,212," });
       }
 
-      // 大爱心内部的柔和发光心形底光
-      const rawAlpha = s.age < 1.15 ? (s.age / 1.15) * 0.22 : 0.22 + 0.18 * (hb - 1) / 0.22;
+      const rawAlpha = s.age < 1.15 ? (s.age / 1.15) * 0.24 : 0.24 + 0.18 * (hb - 1) / 0.2;
       const innerAlpha = Number.isFinite(rawAlpha) ? Math.max(0.01, Math.min(0.6, rawAlpha)) : 0.2;
       ctx.save();
-      traceHeartPath(ctx, s.cx, s.cy, s.S * 15.2 * hb, 0);
-      const ig = ctx.createRadialGradient(s.cx, s.cy, s.S * 2, s.cx, s.cy, s.S * 15);
-      ig.addColorStop(0, `rgba(255,90,155,${Math.max(0, innerAlpha * 1.4).toFixed(3)})`);
-      ig.addColorStop(0.7, `rgba(255,60,135,${Math.max(0, innerAlpha).toFixed(3)})`);
+      traceHeartPath(ctx, s.cx, s.cy, s.S * 15.4 * hb, 0);
+      const ig = ctx.createRadialGradient(s.cx, s.cy, s.S * 1.5, s.cx, s.cy, s.S * 17);
+      ig.addColorStop(0, `rgba(255,85,150,${Math.min(0.7, innerAlpha * 1.35).toFixed(3)})`);
+      ig.addColorStop(0.65, `rgba(255,60,135,${Math.max(0.01, innerAlpha).toFixed(3)})`);
       ig.addColorStop(1, "rgba(255,60,135,0)");
       ctx.fillStyle = ig;
       ctx.fill();
@@ -671,102 +694,125 @@ import { gesture } from "./store.js";
         const e = easeOutCubic(u);
         const inv = 1 - e;
         const bend = Math.sin(u * Math.PI) * 0.55;
-        // 二次贝塞尔弧线飞入（优美弧线而非死板直线）
-        const px = inv * inv * p.sx + 2 * inv * u * p.mx + u * u * (s.cx + p.lx * S) + bend * (p.mx - s.cx) * 0.35 * inv;
-        const py = inv * inv * p.sy + 2 * inv * u * p.my + u * u * (s.cy + p.ly * S) + bend * (p.my - s.cy) * 0.35 * inv;
+        const px = inv * inv * p.sx + 2 * inv * u * p.mx + u * u * (s.cx + p.tx) + bend * (p.mx - s.cx) * 0.3 * inv;
+        const py = inv * inv * p.sy + 2 * inv * u * p.my + u * u * (s.cy + p.ty) + bend * (p.my - s.cy) * 0.3 * inv;
         p.x = s.cx + (px - s.cx) * hb;
         p.y = s.cy + (py - s.cy) * hb;
-        const a = clamp(s.age / 0.18, 0, 1) * (0.82 + 0.18 * Math.sin(s.age * 10 + p.phase));
-        const r = p.pr * (s.age > 1.15 ? 0.92 + (hb - 1) * 1.4 : 0.95 + 0.08 * Math.sin(s.age * 8 + p.phase));
+        const a = clamp(s.age / 0.2, 0, 1) * (0.86 + 0.14 * Math.sin(s.age * 9 + p.phase)) * p.baseAlpha;
+        const r = p.pr * (s.age > 1.15 ? 0.96 + (hb - 1) * 1.5 : 0.95 + 0.08 * Math.sin(s.age * 8 + p.phase));
         ctx.save();
-        ctx.globalAlpha = a;
-        ctx.shadowColor = "rgba(255,95,165,0.65)";
-        ctx.shadowBlur = p.sparkle ? 12 : 6;
-        if (p.sparkle && s.age > 0.7) {
-          drawSparkle(ctx, p.x, p.y, r * 1.3, p.rot + s.age, "#fff1f7", 0.95);
+        ctx.globalAlpha = clamp(a, 0, 1);
+        ctx.shadowColor = "rgba(255,80,160,0.7)";
+        ctx.shadowBlur = p.sparkle ? 14 : 8;
+        if (p.sparkle && s.age > 0.85 && Math.sin(s.age * 14 + p.phase) > 0.55) {
+          drawSparkle(ctx, p.x, p.y, r * 1.5, p.rot || 0, "#fff5fa", 1);
         } else {
-          drawHeartSolid(ctx, p.x, p.y, r, 0, p.color, null);
+          drawHeartSolid(ctx, p.x, p.y, r, 0, p.color, p.withStroke ? "rgba(255,238,246,0.88)" : null);
         }
         ctx.restore();
       }
-    } else {
-      if (!s.exploded) {
-        s.exploded = true;
-        // 把组成大爱心的每颗小爱心向外炸开，并缓缓飘落
-        for (const p of s.parts) {
-          const dx = p.x - s.cx, dy = p.y - s.cy;
-          const dist = Math.max(20, Math.hypot(dx, dy));
-          const speed = rand(160, 360) + (dist / (s.S * 16)) * rand(80, 220);
-          p.vx = (dx / dist) * speed + rand(-70, 70);
-          p.vy = (dy / dist) * speed * 0.85 + rand(-130, 40);
-          p.rot = rand(-0.4, 0.4);
-          p.age = 0;
-          p.free = true;
-          s.freeParts.push(p);
-        }
-        spawnLoveRain();
-      }
+      ctx.lineWidth = 1;
+    } else if (!s.exploded) {
+      explodeShow(s.bornAt + 2150);
     }
   }
 
-  function drawFreePart(p, dt) {
-    if (p.bornAt == null) p.bornAt = performance.now() - (p.age || 0) * 1000;
-    p.age = (performance.now() - p.bornAt) / 1000;
-    if (p.size == null && p.pr != null) p.size = p.pr * 0.95;
-    if (p.age < 0 || p.age > p.life) return p.age < 0;
+  function drawParticleAnalytic(p) {
+    const now = performance.now();
+    const t = (now - p.bornAt) / 1000;
+    if (t < 0) return true;
+    const life = p.life || 3;
+    if (t > life) return false;
 
-    if (p.free) {
-      p.vx *= Math.pow(0.45, dt); // 空气阻尼：爆开后迅速减速，化作漫天爱心缓缓飘落
-      p.vy *= Math.pow(0.55, dt);
-      p.vy += 118 * dt; // 轻柔重力
-      p.x += p.vx * dt + Math.sin(p.age * 3.2 + p.phase) * 26 * dt;
-      p.y += p.vy * dt;
-      p.rot += p.vr * dt * 0.5;
+    let x = p.ox || 0, y = p.oy || 0;
+    let size = p.size || 8;
+    let rot = p.rot0 || 0;
+    let alpha = 1;
+
+    if (p.kind === "rain") {
+      y = p.oy + p.vy * t;
+      x = p.ox + Math.sin(t * (p.freq || 2) + (p.sway || 0)) * (p.swayAmp || 28);
+      rot = (p.rot0 || 0) + Math.sin(t * 2.2 + (p.sway || 0)) * 0.35;
+      if (y > H + 40) return false;
+      alpha = clamp(t / 0.25, 0, 1) * clamp((H + 30 - y) / 90, 0, 1);
     } else {
-      p.vx *= Math.pow(p.drag || 0.97, dt * 60);
-      p.vy = p.vy * Math.pow(p.drag || 0.97, dt * 60) + (p.g || 0) * dt;
-      const swx = p.sway ? Math.sin(p.age * 2.1 + p.sway) * (p.swayAmp || 30) * dt : 0;
-      p.x += p.vx * dt + swx;
-      p.y += p.vy * dt;
-      p.rot += (p.vr || 0) * dt;
+      const k = p.k || 2.5, g = p.grav || 100;
+      const damp = (1 - Math.exp(-k * t)) / k;
+      x = (p.ox || 0) + (p.vx0 || 0) * damp;
+      y = (p.oy || 0) + (g / k) * t + ((p.vy0 || 0) - g / k) * damp;
+      rot = (p.rot0 || 0) + (p.vr || 0) * Math.min(t, 2.5);
+      alpha = clamp(t / 0.1, 0, 1) * clamp((life - t) / (p.fall ? 1.2 : 0.65), 0, 1);
     }
-
-    const fadeIn = clamp(p.age / 0.14, 0, 1);
-    const fadeOut = p.fall ? clamp((p.life - p.age) / 1.1, 0, 1) : clamp((p.life - p.age) / 0.7, 0, 1);
-    const alpha = fadeIn * fadeOut;
-    if (alpha <= 0.005) return false;
+    if (alpha <= 0.01) return true;
+    if (y < -80 || y > H + 80 || x < -80 || x > W + 80) return true;
 
     ctx.save();
     ctx.globalAlpha = alpha;
     if (p.type === "sparkle") {
-      const tw = 0.65 + 0.35 * Math.sin(p.age * 14 + (p.phase || 0));
-      drawSparkle(ctx, p.x, p.y, p.size * tw, p.rot, p.color, 1);
+      const tw = 0.7 + 0.3 * Math.sin(t * 16 + (p.rot0 || 0));
+      drawSparkle(ctx, x, y, size * tw, rot, p.color, 1);
     } else {
-      const rot = clamp(p.rot, -0.9, 0.9) + (p.fall ? Math.sin(p.age * 4) * 0.22 : 0);
-      drawHeartSolid(ctx, p.x, p.y, (p.size != null ? p.size : (p.pr || 6)), rot, p.color, null);
+      drawHeartSolid(ctx, x, y, size, rot, p.color, null);
     }
     ctx.restore();
-    return p.y < H + 80;
+    return true;
   }
 
-  function updateRings(dt) {
+  function updateRings() {
     for (let i = rings.length - 1; i >= 0; i--) {
       const r = rings[i];
-      if (r.bornAt == null) r.bornAt = performance.now() - (r.age || 0) * 1000;
-      r.age = (performance.now() - r.bornAt) / 1000;
-      const t = r.age / r.life;
+      if (r.bornAt == null) r.bornAt = performance.now();
+      const age = (performance.now() - r.bornAt) / 1000;
+      const t = age / r.life;
       if (t >= 1) { rings.splice(i, 1); continue; }
+      if (t < 0) continue;
       const e = easeOutCubic(t);
-      const rad = r.r0 + e * Math.max(W, H) * 0.42;
+      const rad = r.r0 + e * Math.max(W, H) * 0.46;
       ctx.save();
       ctx.strokeStyle = `${r.color}${(0.55 * (1 - t)).toFixed(3)})`;
-      ctx.lineWidth = 3 * (1 - t) + 0.6;
-      ctx.shadowColor = "rgba(255,110,175,0.8)";
-      ctx.shadowBlur = 16;
+      ctx.lineWidth = 3.2 * (1 - t) + 0.7;
+      ctx.shadowColor = "rgba(255,110,175,0.85)";
+      ctx.shadowBlur = 18;
       ctx.beginPath();
       ctx.arc(r.x, r.y, rad, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
+    }
+  }
+
+  function drawSceneFrame() {
+    if (!ctx) return;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+    ctx.clearRect(0, 0, W, H);
+    try { updateShow(); } catch (e) { window.__fxLastError = String(e && e.stack || e); }
+    ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      let keep = false;
+      try { keep = drawParticleAnalytic(particles[i]); } catch (e) { keep = false; }
+      if (!keep) particles.splice(i, 1);
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+    }
+    if (activeShow && activeShow.exploded && activeShow.freeParts.length) {
+      for (let i = activeShow.freeParts.length - 1; i >= 0; i--) {
+        let keep = false;
+        try { keep = drawParticleAnalytic(activeShow.freeParts[i]); } catch (e) { keep = false; }
+        if (!keep) activeShow.freeParts.splice(i, 1);
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+      }
+    }
+    try { updateRings(); } catch (e) {}
+    ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    // 文字与小爱心永远画在最上层，清晰可读不被任何粒子遮挡
+    for (let i = texts.length - 1; i >= 0; i--) {
+      let keep = false;
+      try { keep = drawTextGroup(texts[i]); } catch (e) { window.__fxLastError = String(e && e.stack || e); }
+      if (!keep) texts.splice(i, 1);
+      ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     }
   }
 
@@ -777,43 +823,14 @@ import { gesture } from "./store.js";
   function frame(now) {
     rafId = null;
     if (!ctx) return;
-    const dt = Math.min(0.15, Math.max(0.001, (now - lastFrameT) / 1000 || 0.016));
     lastFrameT = now;
-
-    ctx.clearRect(0, 0, W, H);
-
-    try {
-      updateShow(dt);
-
-      for (let i = texts.length - 1; i >= 0; i--) {
-        let keep = false;
-        try { keep = drawTextGroup(texts[i]); } catch (e) { window.__fxLastError = String(e && e.stack || e); }
-        if (!keep) {
-          texts.splice(i, 1);
-          try { ctx.restore(); } catch (e) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); }
-        }
-      }
-
-      for (let i = particles.length - 1; i >= 0; i--) {
-        if (!drawFreePart(particles[i], dt)) particles.splice(i, 1);
-      }
-      // 已绽放的自由粒子存放在 activeShow.freeParts，也一起更新绘制
-      if (activeShow && activeShow.exploded && activeShow.freeParts.length) {
-        for (let i = activeShow.freeParts.length - 1; i >= 0; i--) {
-          if (!drawFreePart(activeShow.freeParts[i], dt)) activeShow.freeParts.splice(i, 1);
-        }
-      }
-
-      updateRings(dt);
-    } catch (err) {
-      try { window.__fxLastError = String((err && err.stack) || err); } catch (e) {}
-      try { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.globalAlpha = 1; } catch (e) {}
-    }
+    drawSceneFrame();
     try { window.__fxFrameCount = (window.__fxFrameCount || 0) + 1; } catch (e) {}
 
-    const showBusy = activeShow && ((performance.now() - activeShow.bornAt < 7200) || activeShow.freeParts.some((p) => p.age < p.life));
-    const rainAlive = particles.some((p) => p.age < p.life - 0.01);
-    if (texts.length || particles.length || rings.length || showBusy || rainAlive) {
+    const nowMs = performance.now();
+    const showBusy = activeShow && (nowMs - activeShow.bornAt < 9000 || activeShow.freeParts.length > 0 || activeShow.age < 2.2);
+    const rainAlive = particles.length > 0;
+    if (texts.length || rainAlive || rings.length || showBusy) {
       rafId = requestAnimationFrame(frame);
     } else {
       activeShow = null;
@@ -893,7 +910,7 @@ import { gesture } from "./store.js";
     const y = e.clientY || downY;
     if (e.detail > 0 && downT) {
       const moved = Math.hypot(x - downX, y - downY);
-      if (moved > 24 || performance.now() - downT > 1200) return; // 拖动转圣诞树不弹，只有轻点弹
+      if (moved > 26) return; // 手指拖动转圣诞树不弹；轻点或稍按久一点都会弹
     }
 
     // 延迟 90ms 让业务 click 先跑完：若点中了 3D 照片打开大图/或打开情书，则只安静展示内容不叠弹字
@@ -905,6 +922,40 @@ import { gesture } from "./store.js";
 
   // 调试/自检接口（不影响页面视觉）
   window.__loveFx = {
+    flush: () => { drawSceneFrame(); return texts.length; },
+    renderPreview: (mode, ageSec = 0.45, points = []) => {
+      if (letterTimer) { clearTimeout(letterTimer); letterTimer = null; }
+      const now = performance.now();
+      texts.length = 0; particles.length = 0; rings.length = 0;
+      activeShow = null;
+      ctx.clearRect(0, 0, W, H);
+      if (mode === "tap") {
+        const pts = points.length ? points : [[W * 0.5, H * 0.45]];
+        pts.forEach(([x, y], i) => {
+          spawnTapLove(x, y);
+          const g = texts[texts.length - 1];
+          g.bornAt = now - (ageSec + i * 0.04) * 1000;
+        });
+        // Keep burst particles in their early pretty moment too
+        for (const p of particles) p.bornAt = now - Math.min(ageSec * 0.5, 0.3) * 1000;
+        drawSceneFrame();
+      } else {
+        activeShow = buildHeartShow();
+        activeShow.bornAt = now - ageSec * 1000;
+        activeShow.age = ageSec;
+        if (ageSec >= 2.15) {
+          explodeShow(now - (ageSec - 2.15) * 1000);
+          // Beats also shown as faint past rings removed
+          rings.length = 0;
+        } else {
+          // Compute beat flags / rings if inside heartbeat window
+          if (ageSec >= 1.24) { activeShow.beat1 = true; rings.push({ x: activeShow.cx, y: activeShow.cy, bornAt: activeShow.bornAt + 1240, life: 0.9, r0: activeShow.S * 16, color: "rgba(255,115,178," }); }
+          if (ageSec >= 1.66) { activeShow.beat2 = true; rings.push({ x: activeShow.cx, y: activeShow.cy, bornAt: activeShow.bornAt + 1660, life: 1.0, r0: activeShow.S * 17, color: "rgba(255,175,212," }); }
+        }
+        drawSceneFrame();
+      }
+      return { texts: texts.length, particles: particles.length, free: activeShow ? activeShow.freeParts.length : 0, err: window.__fxLastError || null };
+    },
     spawnTapLove: (x, y) => spawnTapLove(x, y),
     playHeart: () => playHeartShow(),
     openLetter: () => openLetter(),
