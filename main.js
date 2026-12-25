@@ -751,28 +751,44 @@ let heartBoostNow = 0;
 
 function makeHeartTexture() {
   const c = document.createElement("canvas");
-  c.width = 128; c.height = 128;
+  c.width = 160; c.height = 160;
   const ctx = c.getContext("2d");
-  ctx.save();
-  ctx.translate(64, 62);
-  ctx.shadowColor = "rgba(255, 115, 165, 0.95)";
-  ctx.shadowBlur = 22;
-  const grad = ctx.createRadialGradient(0, -6, 4, 0, 4, 48);
-  grad.addColorStop(0, "#fff3f7");
-  grad.addColorStop(0.42, "#ff93b8");
-  grad.addColorStop(1, "#ff4d80");
+  const drawHeart = (cx, cy, s) => {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 36 * s);
+    ctx.bezierCurveTo(cx - 46 * s, cy + 8 * s, cx - 42 * s, cy - 32 * s, cx - 21 * s, cy - 32 * s);
+    ctx.bezierCurveTo(cx - 9 * s, cy - 32 * s, cx - 2 * s, cy - 23 * s, cx, cy - 17 * s);
+    ctx.bezierCurveTo(cx + 2 * s, cy - 23 * s, cx + 9 * s, cy - 32 * s, cx + 21 * s, cy - 32 * s);
+    ctx.bezierCurveTo(cx + 42 * s, cy - 32 * s, cx + 46 * s, cy + 8 * s, cx, cy + 36 * s);
+    ctx.closePath();
+  };
+  // Soft outer glow halo
+  const glow = ctx.createRadialGradient(80, 80, 14, 80, 80, 76);
+  glow.addColorStop(0, "rgba(255,120,175,0.55)");
+  glow.addColorStop(0.55, "rgba(255,100,160,0.22)");
+  glow.addColorStop(1, "rgba(255,100,160,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 160, 160);
+
+  // Solid glossy pink heart (NormalBlending so shape stays crisp over bright tree)
+  drawHeart(80, 80, 1.18);
+  const grad = ctx.createRadialGradient(68, 66, 4, 80, 82, 52);
+  grad.addColorStop(0, "#fff0f6");
+  grad.addColorStop(0.35, "#ff9ec2");
+  grad.addColorStop(0.8, "#ff4f88");
+  grad.addColorStop(1, "#e82867");
   ctx.fillStyle = grad;
-  const s = 0.86;
+  ctx.fill();
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = "rgba(255,232,242,0.92)";
+  ctx.stroke();
+
+  // Specular highlight dot
   ctx.beginPath();
-  ctx.moveTo(0, 36 * s);
-  ctx.bezierCurveTo(-46 * s, 8 * s, -42 * s, -32 * s, -21 * s, -32 * s);
-  ctx.bezierCurveTo(-9 * s, -32 * s, -2 * s, -23 * s, 0, -17 * s);
-  ctx.bezierCurveTo(2 * s, -23 * s, 9 * s, -32 * s, 21 * s, -32 * s);
-  ctx.bezierCurveTo(42 * s, -32 * s, 46 * s, 8 * s, 0, 36 * s);
-  ctx.closePath();
+  ctx.ellipse(65, 68, 7, 4.5, -0.5, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(255,255,255,0.75)";
   ctx.fill();
-  ctx.fill();
-  ctx.restore();
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -784,10 +800,10 @@ function buildHeartBurst() {
   scene.add(heartBurstGroup);
   const tex = makeHeartTexture();
   const palette = [0xff8fb8, 0xffc4dc, 0xff6b95, 0xffd7a8, 0xffa3c6];
-  for (let i = 0; i < 84; i++) {
+  for (let i = 0; i < 150; i++) {
     const mat = new THREE.SpriteMaterial({
       map: tex, transparent: true, opacity: 0,
-      blending: THREE.AdditiveBlending, depthWrite: false,
+      blending: THREE.NormalBlending, depthWrite: false,
       color: palette[i % palette.length],
     });
     const sp = new THREE.Sprite(mat);
@@ -804,19 +820,20 @@ export function triggerHeartBurst() {
   for (const sp of burstSprites) {
     const u = sp.userData;
     const ang = Math.random() * Math.PI * 2;
-    const r = 1.0 + Math.random() * 5.2;
+    // Distribute hearts in a generous halo around & in front of the tree (biased toward camera z+)
+    const r = 1.8 + Math.random() * 6.4;
     u.x0 = Math.cos(ang) * r;
-    u.z0 = Math.sin(ang) * r;
-    u.y0 = -5.2 + Math.random() * 7.5;
-    u.vx = Math.cos(ang) * (0.25 + Math.random() * 0.55);
-    u.vz = Math.sin(ang) * (0.25 + Math.random() * 0.55);
-    u.vy = 2.3 + Math.random() * 2.3;
-    u.life = 3.1 + Math.random() * 1.5;
-    u.delay = Math.random() * 1.15;
+    u.z0 = Math.sin(ang) * r * 0.55 + 2.8 + Math.random() * 2.5;
+    u.y0 = -4.6 + Math.random() * 8.2;
+    u.vx = Math.cos(ang) * (0.18 + Math.random() * 0.4);
+    u.vz = (Math.random() - 0.3) * 0.25;
+    u.vy = 1.25 + Math.random() * 1.55;
+    u.life = 3.4 + Math.random() * 1.4;
+    u.delay = Math.random() * 0.85;
     u.age = -u.delay;
     u.phase = Math.random() * Math.PI * 2;
-    const hero = Math.random() < 0.18;
-    u.size = hero ? (1.05 + Math.random() * 0.45) : (0.34 + Math.random() * 0.42);
+    const hero = Math.random() < 0.24;
+    u.size = hero ? (1.75 + Math.random() * 0.85) : (0.85 + Math.random() * 0.75);
     u.active = true;
     sp.visible = false;
     sp.position.set(u.x0, u.y0, u.z0);
@@ -838,15 +855,15 @@ function updateHeartBurst(time, dt) {
     if (u.age < 0) { sp.visible = false; continue; }
     const t = u.age / u.life;
     if (t >= 1) { u.active = false; sp.visible = false; sp.material.opacity = 0; continue; }
-    const px = u.x0 + u.vx * u.age + Math.sin(time * 2.1 + u.phase) * 0.38;
+    const px = u.x0 + u.vx * u.age + Math.sin(time * 2.0 + u.phase) * 0.32;
     const py = u.y0 + u.vy * u.age;
-    const pz = u.z0 + u.vz * u.age + Math.cos(time * 1.7 + u.phase) * 0.32;
+    const pz = u.z0 + u.vz * u.age;
     sp.position.set(px, py, pz);
-    const fadeIn = Math.min(1, t / 0.14);
-    const fadeOut = Math.min(1, (1 - t) / 0.32);
-    sp.material.opacity = 0.92 * fadeIn * fadeOut;
-    const beat = 1 + 0.13 * Math.sin(u.age * 7.5 + u.phase);
-    const grow = 0.65 + 0.5 * Math.min(1, t * 2.5);
+    const fadeIn = Math.min(1, t / 0.12);
+    const fadeOut = Math.min(1, (1 - t) / 0.28);
+    sp.material.opacity = 0.96 * fadeIn * fadeOut;
+    const beat = 1 + 0.14 * Math.sin(u.age * 7.0 + u.phase);
+    const grow = 0.7 + 0.38 * Math.min(1, t * 3.0);
     sp.scale.setScalar(u.size * grow * beat);
     sp.visible = true;
   }
