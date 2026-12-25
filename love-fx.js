@@ -214,6 +214,7 @@
   const rings = [];
   const recentTexts = [];
   let totalTapSpawns = 0;
+  let heartFeedbackCount = 0;
   let lastPaletteIdx = -1;
   let lastAngleSign = 0;
 
@@ -517,6 +518,59 @@
     rafId = requestAnimationFrame(frame);
   }
 
+  // ---------------- 5.5 温柔比心反馈：一小簇精致迷你粉心绕树飘升 + 轻脆水晶音（绝不铺大爱心墙） ----------------
+  function playHeartFeedback(customX, customY) {
+    if (!ctx || isOverlayBusy()) return false;
+    const now = performance.now();
+    const cx = Number.isFinite(customX) ? customX : W * 0.5;
+    const cy = Number.isFinite(customY) ? customY : H * 0.44;
+    const isMob = W < 640;
+    const rx = isMob ? Math.min(W * 0.34, 125) : Math.min(W * 0.22, 175);
+    const ry = isMob ? 105 : 135;
+    const cols = ["#ff5ea2", "#ff86bb", "#ffb3d4", "#ff3d8b", "#ffd0e5", "#f7a8ff"];
+    // 外圈散布 20 颗小巧粉心（实际心高约 8~13px），向外上方柔柔飘升
+    for (let i = 0; i < 20; i++) {
+      const ang = (i / 20) * Math.PI * 2 + rand(-0.12, 0.12);
+      const ox = cx + Math.cos(ang) * rx * rand(0.75, 1.12);
+      const oy = cy + Math.sin(ang) * ry * rand(0.7, 1.1);
+      const outSp = rand(18, 52);
+      particles.push({
+        kind: "spark",
+        ox, oy,
+        vx0: Math.cos(ang) * outSp,
+        vy0: rand(-105, -58) + Math.sin(ang) * 12,
+        k: 1.5, grav: 20,
+        size: rand(4.2, 7.0),
+        rot0: rand(-0.35, 0.35), vr: rand(-0.9, 0.9),
+        bornAt: now + rand(0, 340),
+        life: rand(1.8, 2.7),
+        color: cols[i % cols.length], type: "heart",
+      });
+    }
+    // 配 16 颗细碎星芒
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2 + rand(-0.2, 0.2);
+      particles.push({
+        kind: "spark",
+        ox: cx + Math.cos(ang) * rx * 0.9,
+        oy: cy + Math.sin(ang) * ry * 0.9,
+        vx0: Math.cos(ang) * rand(20, 60), vy0: rand(-80, -30),
+        k: 2.0, grav: 30,
+        size: rand(2.4, 4.2),
+        rot0: rand(0, 3.14), vr: rand(-3, 3),
+        bornAt: now + rand(0, 300), life: rand(1.0, 1.6),
+        color: i % 2 ? "#fff3fa" : "#ffe2a8", type: "sparkle",
+      });
+    }
+    // 轻脆水晶音
+    playSfx("chime", 1.5, 0.15, 0);
+    playSfx("chime", 1.887, 0.13, 0.085);
+    playSfx("sparkle", 1.25, 0.2, 0.16);
+    heartFeedbackCount++;
+    wakeLoop();
+    return true;
+  }
+
   // ---------------- 6. 粉色情书：只由告白小卡点开，秒开、不放大爱心秀、树保持亮着 ----------------
   function openLetter() {
     if (!letterModal) return;
@@ -670,6 +724,7 @@
       return { texts: texts.length, particles: particles.length, err: window.__fxLastError || null };
     },
     spawnTapLove: (x, y) => spawnTapLove(x, y),
+    playHeartFeedback: (x, y) => playHeartFeedback(x, y),
     openLetter: () => openLetter(),
     closeLetter: () => closeLetter(),
     toggleMusic: () => toggleMusic(),
@@ -692,6 +747,7 @@
         totalTapSpawns,
         recentTexts: recentTexts.slice(-8),
         heartShows: 0,
+        heartFeedbacks: heartFeedbackCount,
         letterOpen: !!(letterModal && letterModal.classList.contains("is-open")),
         particles: particles.length,
         frameCount: window.__fxFrameCount || 0,

@@ -114,6 +114,9 @@ let okCooldownUntil = 0;     // OK 触发冷却
 let heartPrev = false;         // 上一帧比心状态（边沿触发）
 let heartCooldownUntil = 0;    // 比心触发冷却
 let heartHoldUntil = 0;        // 比心短暂迟滞保持
+let gentleHeartActive = false;
+let heartMoteAt = 0;
+let lastHeartQuoteIdx = -1;
 let currentLandmarks = [];  // 当前帧手部关键点，供全屏追踪可视化使用
 let leadHandIdx = 0;        // 主导手索引（做「9」手势检测用）
 let trackingVisible = true; // 全屏追踪可视化开关（V 键切换）
@@ -538,19 +541,35 @@ function updateGesture(results) {
   }
   const tHeartNow = now();
   const oneHandHeart = hs.some(h => h.heart);
-  let heartNow = false; // 比心动作已关闭：不触发动作、不改变树形、不抢占其它手势
-  if (oneHandHeart || twoHandHeart) heartHoldUntil = tHeartNow + 220;
+  const heartCandidate = oneHandHeart || twoHandHeart;
+  if (heartCandidate) heartHoldUntil = tHeartNow + 260;
+  const heartNow = heartCandidate || (gentleHeartActive && tHeartNow < heartHoldUntil);
+  gentleHeartActive = heartNow;
 
-  // 比心脉冲已停用（保留冷却变量同步，绝不累加 heartPulse）
-  heartPrev = heartNow;
-
+  // 温柔比心：只给树形微拢 + 小情话 + 一小簇迷你粉心，绝不累加 heartPulse（不触发3D大爱心爆发）、绝不自动弹情书
   gesture.pinch = hs.some(h => h.pinch) && !okNow && !heartNow;
   gesture.point = hs.some(h => h.point) && !okNow && !heartNow;
   gesture.ok = okNow && !heartNow;
   gesture.heart = heartNow;
-  if (heartNow) {
-    smoothOpenness += (0.22 - smoothOpenness) * 0.3;
-    gesture.openness = smoothOpenness;
+
+  const heartEdge = heartNow && !heartPrev;
+  heartPrev = heartNow;
+  if (heartEdge) {
+    const lmModalOpen = !!(document.getElementById("love-letter-modal") && document.getElementById("love-letter-modal").classList.contains("is-open"));
+    const vOpen = !!(els.viewer && (els.viewer.classList.contains("is-open") || els.viewer.classList.contains("is-visible")));
+    if (!lmModalOpen && !vOpen) {
+      if (tHeartNow - heartMoteAt > 2100) {
+        heartMoteAt = tHeartNow;
+        try { window.__loveFx && window.__loveFx.playHeartFeedback && window.__loveFx.playHeartFeedback(); } catch (e) {}
+      }
+      if (tHeartNow > heartCooldownUntil) {
+        heartCooldownUntil = tHeartNow + 6800;
+        let qi = Math.floor(Math.random() * HEART_QUOTES.length);
+        if (qi === lastHeartQuoteIdx) qi = (qi + 1) % HEART_QUOTES.length;
+        lastHeartQuoteIdx = qi;
+        try { showWishQuote(HEART_QUOTES[qi], true); } catch (e) {}
+      }
+    }
   }
 
   // OK 手势：从无到有时发一次脉冲（带冷却，避免持续触发）
@@ -578,47 +597,56 @@ function updateGesture(results) {
   const tNow = now();
   const pa = pointer.palmAngle;
   let spinActive = false;
-  if (lastPalmAngle !== null && tNow - lastPalmAngleTime < 100) {
+  const gapMs = tNow - lastPalmAngleTime;
+  if (lastPalmAngle !== null && gapMs > 0 && gapMs < 300 && Number.isFinite(pa) && Number.isFinite(lastPalmAngle)) {
     let d = pa - lastPalmAngle;
     if (d > Math.PI) d -= Math.PI * 2;
     if (d < -Math.PI) d += Math.PI * 2;
-    // 角度死区：滤掉手掌静止时的微小抖动（原来 0.005 太小，静止也会让树缓慢自转）
-    if (Math.abs(d) > 0.014) {
-      const dtSec = Math.max((tNow - lastPalmAngleTime) / 1000, 0.016);
-      // 对称增益：两个方向用同样的放大系数，避免左小右大
-      const SPIN_GAIN = 1.7;
+    if (Math.abs(d) > 0.012) {
+      const dtSec = clamp(gapMs / 1000, 0.016, 0.28);
+      const SPIN_GAIN = 2.1;
       let rawSpin = clamp((d / dtSec) * SPIN_GAIN, -3.2, 3.2);
-      // 速度级死区：极慢的角度漂移也不算"在转"，进一步稳住静止画面
-      if (Math.abs(rawSpin) < 0.28) rawSpin = 0;
+      if (Math.abs(rawSpin) < 0.22) rawSpin = 0;
       // 镜像：屏幕左右翻转，旋转方向反向符合直觉
-      smoothSpin += (-rawSpin - smoothSpin) * 0.5;
+      smoothSpin += (-rawSpin - smoothSpin) * 0.55;
       spinActive = Math.abs(rawSpin) > 0;
     } else {
-      smoothSpin *= 0.82; // 停转时更快衰减到静止
+      smoothSpin *= 0.84;
     }
+  } else if (gapMs >= 300) {
+    smoothSpin *= 0.8;
   }
+  if (!Number.isFinite(smoothSpin)) smoothSpin = 0;
   // 旋转与「食指主导」手势互斥：
   //   伸食指 / 捏合 / OK 时，掌心角度的变化不该被当成「旋掌」，
   //   避免「明明是伸食指却被识别成向右旋转」。
-  const indexLeading = gesture.point || gesture.pinch || gesture.ok || gesture.heart;
-  if (indexLeading) { smoothSpin = 0; spinActive = false; }
-  if (!spinActive) smoothSpin *= 0.94;
+  const pointSteerOn = gesture.point && !gesture.ok && !gesture.heart;
+  const indexLeading = (gesture.point || gesture.pinch || gesture.ok || gesture.heart);
+  if (gesture.pinch || gesture.ok || gesture.heart) { smoothSpin = 0; spinActive = false; }
+  else if (!spinActive && !pointSteerOn) { smoothSpin *= 0.94; }
   lastPalmAngle = pa;
   lastPalmAngleTime = tNow;
-  gesture.spin = smoothSpin;
-  gesture.spinActive = Math.abs(smoothSpin) > 0.1 && !indexLeading;
-  if (!gesture.spinActive) gesture.spin = 0;
 
-  // 镜像到用户看到的画面
-  const mx = (p) => 1 - p.x;
+  // 镜像到用户看到的画面（mx 同时兼容坐标对象和纯数字，杜绝 NaN）
+  const mx = (p) => 1 - (p && typeof p === "object" ? p.x : p);
   gesture.indexX = mx(pointer.index);
-  gesture.indexY = pointer.index.y;
+  gesture.indexY = Number.isFinite(pointer.index.y) ? pointer.index.y : 0.5;
   gesture.pointX = mx(pointer.index);
-  gesture.pointY = pointer.index.y;
+  gesture.pointY = gesture.indexY;
   gesture.pinchX = mx(pincer.pinchPoint);
-  gesture.pinchY = pincer.pinchPoint.y;
-  gesture.palmX = mx(pointer.palm.x);
-  gesture.palmY = pointer.palm.y;
+  gesture.pinchY = Number.isFinite(pincer.pinchPoint && pincer.pinchPoint.y) ? pincer.pinchPoint.y : 0.5;
+  gesture.palmX = mx(pointer.palm);
+  gesture.palmY = Number.isFinite(pointer.palm && pointer.palm.y) ? pointer.palm.y : 0.5;
+
+  // 指尖牵引：伸食指时指尖偏左/偏右温柔带动树转动
+  if (pointSteerOn && !spinActive) {
+    const steer = clamp((0.5 - gesture.pointX) * 2.8, -1.4, 1.4);
+    smoothSpin += (steer - smoothSpin) * 0.35;
+  }
+  if (!Number.isFinite(smoothSpin)) smoothSpin = 0;
+  gesture.spin = smoothSpin;
+  gesture.spinActive = (Math.abs(smoothSpin) > 0.1 && !indexLeading) || pointSteerOn;
+  if (!gesture.spinActive) gesture.spin = 0;
 
   // 双手：手掌间距 → 整体缩放；单手：张合度 → 轻微缩放（均平滑）
   let rawScale;
@@ -633,7 +661,9 @@ function updateGesture(results) {
   gesture.scale = smoothScale;
 
   // 手掌运动路径
-  gesture.palmPath.push({ x: gesture.palmX, y: gesture.palmY, t: now() });
+  if (Number.isFinite(gesture.palmX) && Number.isFinite(gesture.palmY)) {
+    gesture.palmPath.push({ x: gesture.palmX, y: gesture.palmY, t: now() });
+  }
   const cutoff = now() - 1400;
   while (gesture.palmPath.length && gesture.palmPath[0].t < cutoff) gesture.palmPath.shift();
   if (gesture.palmPath.length > 48) gesture.palmPath.shift();
@@ -726,6 +756,7 @@ function drawTrail() {
       const age = clamp((now() - b.t) / 1400);
       const alpha = (1 - age) * 0.5;
       if (alpha <= 0) continue;
+      if (!a || !b || !Number.isFinite(a.x) || !Number.isFinite(a.y) || !Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
       trailCtx.beginPath();
       trailCtx.moveTo(a.x * W, a.y * H);
       trailCtx.lineTo(b.x * W, b.y * H);
@@ -735,13 +766,15 @@ function drawTrail() {
       trailCtx.stroke();
     }
     const last = path[path.length - 1];
-    const g = trailCtx.createRadialGradient(last.x * W, last.y * H, 0, last.x * W, last.y * H, 26);
-    g.addColorStop(0, "rgba(255,232,180,0.42)");
-    g.addColorStop(1, "rgba(255,200,120,0)");
-    trailCtx.fillStyle = g;
-    trailCtx.beginPath();
-    trailCtx.arc(last.x * W, last.y * H, 26, 0, Math.PI * 2);
-    trailCtx.fill();
+    if (last && Number.isFinite(last.x) && Number.isFinite(last.y)) {
+      const g = trailCtx.createRadialGradient(last.x * W, last.y * H, 0, last.x * W, last.y * H, 26);
+      g.addColorStop(0, "rgba(255,232,180,0.42)");
+      g.addColorStop(1, "rgba(255,200,120,0)");
+      trailCtx.fillStyle = g;
+      trailCtx.beginPath();
+      trailCtx.arc(last.x * W, last.y * H, 26, 0, Math.PI * 2);
+      trailCtx.fill();
+    }
   }
 
   if (!trackingVisible || !currentLandmarks.length) return;
@@ -775,7 +808,7 @@ function drawTrail() {
 
   // —— 主导手的食指指尖准星 + 指向射线 ——
   const lead = currentLandmarks[0];
-  if (lead) {
+  if (lead && lead[8] && lead[0] && Number.isFinite(sx(lead[8])) && Number.isFinite(sy(lead[8]))) {
     const ix = sx(lead[8]), iy = sy(lead[8]);
     const pip = lead[6];
     // 指向射线：从手腕→指尖方向继续延伸（镜像后的方向）
@@ -843,14 +876,14 @@ function updateHUD() {
     spin: ["旋掌 · 转动", "顺 / 逆时针转动手掌，让树旋转", 0.7],
     point: ["指尖 · 牵引", "食指牵引星光，让光随笔尖流动", 1],
     ok: ["OK · 心愿", "星光四散，一句只给你的话", 1],
-    heart: ["比心 · 爱你", "收到小咩的爱心啦，满树都是喜欢你", 1],
+    heart: ["比心 · 爱你", "收到小咩的爱心啦，送你一句悄悄话", 1],
   }[gesture.mode] || ["等待手势", "", 0.2];
 
   els.gestureTitle.textContent = label[0];
   els.gestureSub.textContent = label[1];
   els.gestureMeter.style.transform = `scaleX(${clamp(label[2], 0.08, 1)})`;
 
-  const dockMode = gesture.mode === "pinch" ? "point" : gesture.mode;
+  const dockMode = gesture.mode === "pinch" ? "open" : (gesture.mode === "point" ? "spin" : gesture.mode);
   els.gestureDock.querySelectorAll(".gesture-item").forEach(item => {
     item.classList.toggle("is-active", item.dataset.gesture === dockMode);
   });
@@ -1215,7 +1248,15 @@ function enterExperience(withCamera) {
 }
 
 async function startCamera() {
-  if (stream) { enterExperience(true); startLoop(); return; }
+  if (stream) {
+    enterExperience(true);
+    startLoop();
+    showToast("摄像头已经开着啦 · 伸手到镜头前试试 ✦", 2800);
+    return;
+  }
+  // 先立刻进入圣诞树并播放《玻璃》，模型在后台加载，绝不让她在封面干等十几秒
+  try { if (window.__glassMusic) window.__glassMusic.playNow(); } catch (e) {}
+  if (!__giftEntered) { enterExperience(false); dismissWelcome(); }
 
   const setDemoBtn = (t) => { if (els.startDemo) els.startDemo.textContent = t; };
   // 模型未就绪时先等待，而不是静默无响应
@@ -1226,7 +1267,7 @@ async function startCamera() {
     const ok = await ensureModel();
     if (!ok || !handLandmarker) {
       setDemoBtn("开启摄像头 · 玩手势");
-      showToast("手势模型没加载好，先带你进来看树啦", 4200);
+      showToast("手势模型没加载好，稍后再点右上角「手势」重试", 4200);
       if (!__giftEntered) enterExperience(false);
       return;
     }
@@ -1246,10 +1287,10 @@ async function startCamera() {
     lastVideoTime = -1;
     enterExperience(true);
     startLoop();
-    showToast("摄像头已开启 · 试试握拳、张开或旋掌 ✦", 3600);
+    showToast("摄像头开啦 · 握拳聚合 / 张开散开 / OK许愿 / 比心试试 ✦", 4200);
   } catch (e) {
     console.error(e);
-    showToast("摄像头没开成，先带你进来看圣诞树啦", 4200);
+    showToast("摄像头没开成（检查权限或换个浏览器试试），可以先看树和情书", 4200);
     if (!__giftEntered) enterExperience(false);
   }
   setDemoBtn("开启摄像头 · 玩手势");
@@ -1268,14 +1309,24 @@ els.startDemo.addEventListener("click", (e) => {
   startCamera();
 });
 
+function syncCamToggleUI() {
+  if (!els.cameraToggle) return;
+  const on = !!(stream && els.cameraPanel.classList.contains("is-visible"));
+  els.cameraToggle.classList.toggle("is-cam-on", on);
+  els.cameraToggle.title = on ? "手势追踪中（点击收起/展开小窗）" : "开启摄像头玩手势";
+  const sp = els.cameraToggle.querySelector("span");
+  if (sp) sp.textContent = on ? "手势开" : "手势";
+}
 els.cameraToggle.addEventListener("click", () => {
   if (stream) {
     els.cameraPanel.classList.toggle("is-visible");
+    setTimeout(syncCamToggleUI, 30);
   } else {
     setStatus(handLandmarker ? "点击开启摄像头" : "手势模型加载中…", handLandmarker ? "ready" : "");
     startCamera();
   }
 });
+setInterval(syncCamToggleUI, 600);
 els.cameraClose.addEventListener("click", () => els.cameraPanel.classList.remove("is-visible"));
 
 // 手势训练师：初始化面板 + 顶栏入口
@@ -1328,18 +1379,19 @@ function startLoop() {
       return;
     }
 
-    const landmarks = updateGesture(results);
-
-    // —— 机器学习识别：对主导手提取特征 → 预测 → 可选接管 ——
-    const learnLm = currentLandmarks[leadHandIdx] || currentLandmarks[0];
-    recognize(learnLm || null);
-    applyTakeover();
-
-    drawOverlay(landmarks);
-    drawTrail();
-    updateHUD();
-    watchOkPulse();
-    updateTrainer(t);
+    let landmarks = [];
+    try { landmarks = updateGesture(results) || []; } catch (e) { console.warn("updateGesture", e); }
+    try {
+      const learnLm = currentLandmarks[leadHandIdx] || currentLandmarks[0];
+      recognize(learnLm || null);
+      applyTakeover();
+    } catch (e) {}
+    // 每一段独立容错：任何一段异常都绝不影响手势状态栏和OK情话触发
+    try { drawOverlay(landmarks); } catch (e) {}
+    try { drawTrail(); } catch (e) {}
+    try { updateHUD(); } catch (e) {}
+    try { watchOkPulse(); } catch (e) {}
+    try { updateTrainer(t); } catch (e) {}
   }
   requestAnimationFrame(frame);
 }

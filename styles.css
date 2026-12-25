@@ -3779,3 +3779,28 @@ html.viewer-open #love-fx-canvas, body.viewer-open #love-fx-canvas,
 }
 .love-letter-done:active { transform: scale(0.96); opacity: 0.92; }
 .love-letter-hint { margin-top: 9px !important; font-size: 10.5px !important; }
+
+/* v20261225k 手势入口清晰提示 & 比心情话层级 */
+#camera-toggle { position: relative; }
+#camera-toggle.is-cam-on {
+  color: #ffb3d4;
+  border-color: rgba(255, 140, 190, 0.42);
+  background: rgba(255, 120, 175, 0.12);
+}
+.is-entered #camera-toggle:not(.is-cam-on)::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ff86b8;
+  box-shadow: 0 0 8px rgba(255, 120, 180, 0.9);
+  animation: camHintPulse 2.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes camHintPulse { 0%, 100% { opacity: 0.35; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.15); } }
+.gesture-dock .gesture-item[data-gesture="heart"].is-active { color: #ffb3d4; }
+.wish-quote.is-heart { z-index: 90 !important; }
+#experience .intro__legend { flex-wrap: wrap; justify-content: center; row-gap: 6px; }
