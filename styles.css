@@ -3804,3 +3804,30 @@ html.viewer-open #love-fx-canvas, body.viewer-open #love-fx-canvas,
 .gesture-dock .gesture-item[data-gesture="heart"].is-active { color: #ffb3d4; }
 .wish-quote.is-heart { z-index: 90 !important; }
 #experience .intro__legend { flex-wrap: wrap; justify-content: center; row-gap: 6px; }
+
+/* v20261225m 比心小情话：顶部轻巧粉色小胶囊，彻底避开圣诞树与兔耳圆牌 */
+.wish-quote.is-heart {
+  top: 68px !important;
+  transform: translate(-50%, 0) rotate(-2.5deg) !important;
+  width: max-content !important;
+  max-width: 90vw !important;
+  padding: 8px 16px !important;
+  border-radius: 999px !important;
+  background: rgba(44, 16, 32, 0.62) !important;
+  border: 1px solid rgba(255, 160, 200, 0.34) !important;
+  box-shadow: 0 6px 22px rgba(255, 100, 160, 0.16), 0 4px 14px rgba(0, 0, 0, 0.28) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+  z-index: 90 !important;
+}
+.wish-quote.is-heart .wish-quote__ornament, .wish-quote.is-heart .wish-quote__en { display: none !important; }
+.wish-quote.is-heart #wish-quote-text {
+  font-size: 15px !important;
+  line-height: 1.4 !important;
+  letter-spacing: 0.06em !important;
+  background: linear-gradient(100deg, #ffd6e8, #ff9ec7 55%, #ffe0b8) !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+  white-space: nowrap;
+}
