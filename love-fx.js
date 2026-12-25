@@ -210,123 +210,210 @@
   ];
 
   const texts = [];
+  const tapHearts = [];
   const particles = [];
   const rings = [];
+  const HEART_PALETTES = [
+    { top: "#ffe3ef", mid: "#ff6cae", bot: "#ee2f82", glow: "rgba(255,92,166,0.95)" },
+    { top: "#ffeaf4", mid: "#ff87b8", bot: "#f43f8e", glow: "rgba(255,130,185,0.95)" },
+    { top: "#ffe4e0", mid: "#ff7a8c", bot: "#f03268", glow: "rgba(255,110,140,0.95)" },
+    { top: "#f8e6ff", mid: "#e08cff", bot: "#b84dff", glow: "rgba(210,120,255,0.9)" },
+    { top: "#fff0dc", mid: "#ffa36b", bot: "#ff5470", glow: "rgba(255,145,110,0.95)" },
+  ];
   const recentTexts = [];
   let totalTapSpawns = 0;
   let heartFeedbackCount = 0;
   let lastPaletteIdx = -1;
   let lastAngleSign = 0;
 
-  function spawnPerimeterSparkles(x, y, halfW, pal) {
+  function spawnTapHeartAccent(x, y, r, pal) {
     const now = performance.now();
-    const colors = ["#fff7fc", "#ffe3a8", "#ffd0e6", pal.heart];
-    // 12 颗细小星芒 + 6 颗迷你小爱心，全从字的外圈往四周上方散开，绝不挡住字本身
-    for (let i = 0; i < 12; i++) {
-      const side = i % 3;
-      let ox, oy, ang;
-      if (side === 0) { ox = x - halfW + rand(-4, 6); oy = y + rand(-4, 4); ang = rand(-2.65, -1.65); }
-      else if (side === 1) { ox = x + halfW + rand(-6, 4); oy = y + rand(-4, 4); ang = rand(-1.5, -0.45); }
-      else { ox = x + rand(-halfW * 0.8, halfW * 0.8); oy = y - 11 + rand(-3, 2); ang = rand(-2.15, -0.98); }
-      const sp = rand(42, 115);
+    // 指尖细涟漪（小巧、淡、快速散开）
+    rings.push({ x, y: y + 6, bornAt: now, life: 0.46, r0: 6, rMax: r * 1.85, color: "rgba(255,178,214," });
+    // 5 颗极细四角星芒从爱心外圈闪出（绝不挡树、绝不喧宾夺主）
+    const sCols = ["#fff8fc", "#ffe5a8", "#ffd3e8"];
+    for (let i = 0; i < 5; i++) {
+      const ang = -Math.PI * 0.5 + (i - 2) * 0.62 + rand(-0.12, 0.12);
+      const dist = r * rand(1.05, 1.32);
+      const ox = x + Math.cos(ang) * dist;
+      const oy = y + Math.sin(ang) * dist * 0.85;
+      const sp = rand(24, 54);
       particles.push({
         kind: "spark", ox, oy,
-        vx0: Math.cos(ang) * sp, vy0: Math.sin(ang) * sp,
-        k: 2.6, grav: 85,
-        size: rand(2.3, 4.3),
-        rot0: rand(0, 3.14), vr: rand(-3, 3),
-        bornAt: now + rand(0, 110), life: rand(0.55, 0.95),
-        color: colors[i % colors.length], type: "sparkle",
+        vx0: Math.cos(ang) * sp, vy0: Math.sin(ang) * sp - 12,
+        k: 2.8, grav: 36,
+        size: rand(2.4, 3.8),
+        rot0: rand(0, 3.14), vr: rand(-2.5, 2.5),
+        bornAt: now + rand(20, 110), life: rand(0.7, 1.05),
+        color: sCols[i % sCols.length], type: "sparkle",
       });
     }
-    for (let i = 0; i < 6; i++) {
-      const left = i % 2 === 0;
-      const ox = left ? x - halfW - rand(0, 8) : x + halfW + rand(0, 8);
-      const oy = y + rand(-6, 6);
-      const ang = left ? rand(-2.8, -1.85) : rand(-1.3, -0.35);
-      const sp = rand(35, 88);
+    // 左右各 1 颗超小碎心（5~7px）轻轻陪衬飘出
+    for (let i = 0; i < 2; i++) {
+      const left = i === 0;
+      const ox = x + (left ? -1 : 1) * r * rand(1.1, 1.4);
+      const oy = y + rand(-4, 8);
       particles.push({
         kind: "spark", ox, oy,
-        vx0: Math.cos(ang) * sp, vy0: Math.sin(ang) * sp,
-        k: 2.4, grav: 65,
-        size: rand(2.6, 3.8), // traceHeartPath 里实际心高约为 size*1.625，极小一颗
-        rot0: rand(-0.4, 0.4), vr: rand(-2, 2),
-        bornAt: now + rand(20, 140), life: rand(0.65, 1.0),
-        color: i % 3 === 0 ? pal.heart : (i % 3 === 1 ? "#ff9ec7" : "#ffd6e8"), type: "heart",
+        vx0: (left ? -1 : 1) * rand(20, 42), vy0: rand(-46, -24),
+        k: 2.5, grav: 24,
+        size: rand(3.0, 4.0),
+        rot0: left ? -0.3 : 0.3, vr: left ? -1.4 : 1.4,
+        bornAt: now + rand(60, 150), life: rand(0.95, 1.3),
+        color: i === 0 ? "#ffb8d8" : "#ff8cc0", type: "heart",
       });
     }
-    rings.push({ x, y, bornAt: now, life: 0.3, r0: 3, rMax: 22, color: "rgba(255,175,215," });
   }
 
   function spawnTapLove(x, y) {
-    let palIdx = Math.floor(Math.random() * TAP_PALETTES.length);
-    if (palIdx === lastPaletteIdx) palIdx = (palIdx + 1 + Math.floor(Math.random() * (TAP_PALETTES.length - 1))) % TAP_PALETTES.length;
+    if (!ctx || isOverlayBusy()) return false;
+    // 每次只出一颗精致小爱心：不弹任何文字，尺寸小巧不挡圣诞树
+    let palIdx = Math.floor(Math.random() * HEART_PALETTES.length);
+    if (palIdx === lastPaletteIdx) palIdx = (palIdx + 1 + Math.floor(Math.random() * (HEART_PALETTES.length - 1))) % HEART_PALETTES.length;
     lastPaletteIdx = palIdx;
-    const pal = TAP_PALETTES[palIdx];
+    const pal = HEART_PALETTES[palIdx];
 
-    // 倾角正负交替再带随机：左倾 - 右倾换着来，不呆板
     let baseAngle;
-    if (lastAngleSign === 0) baseAngle = rand(-0.26, 0.26);
+    if (lastAngleSign === 0) baseAngle = rand(-0.22, 0.22);
     else if (lastAngleSign > 0) baseAngle = rand(-0.28, -0.09);
     else baseAngle = rand(0.09, 0.28);
     lastAngleSign = baseAngle >= 0 ? 1 : -1;
 
-    // 小一号：手机 15.5–18px、电脑 17–20px（原来 25–38px，缩小约四成）
-    const size = W < 600 ? rand(15.5, 18) : rand(17, 20);
-    const chars = ["小", "咩", "我", "爱", "你"];
-    const step = size * 1.06;
-    const heartSizeParam = size * 0.39; // 实际心高约 0.63 倍字高，真正的小爱心
-    const heartOffset = size * 0.86;    // 紧跟在「你」后面的距离
-    const totalW = step * (chars.length - 1) + heartOffset;
-    const startX = -totalW / 2;
-    const colorShift = Math.floor(rand(0, 5));
-
-    const glyphs = chars.map((ch, i) => {
-      const cPair = pal.colors[(i + colorShift) % pal.colors.length];
-      return {
-        ch,
-        dx: startX + i * step,
-        baseDy: Math.sin(i * 1.15 + baseAngle * 5) * size * 0.07,
-        rot0: rand(-0.09, 0.09),
-        delay: i * 0.028,
-        top: cPair[0],
-        bot: cPair[1],
-      };
-    });
-    const heartDx = startX + (chars.length - 1) * step + heartOffset;
-    const heartDelay = chars.length * 0.028 + 0.035;
-
-    const group = {
-      x, y: y - 10,
-      baseAngle,
-      size,
-      pal,
-      glyphs,
-      heartDx,
-      heartSizeParam,
-      heartDelay,
-      bornAt: performance.now(),
-      life: rand(1.65, 2.0),
-      paletteIndex: palIdx,
+    // r 是半宽：实际宽约 2r（38~49px）、高约 1.82r（35~45px），小巧可爱
+    const r = W < 640 ? rand(19, 22.5) : rand(21, 24.5);
+    const now = performance.now();
+    const item = {
+      x, y: y - 12, r,
+      rot: baseAngle,
+      pal, bornAt: now,
+      life: rand(1.75, 2.05),
     };
-    texts.push(group);
-    if (texts.length > 20) texts.shift();
+    tapHearts.push(item);
+    if (tapHearts.length > 5) tapHearts.shift(); // 同时最多 5 颗，连点也不糊住圣诞树
+
     totalTapSpawns++;
     recentTexts.push({
-      x: Math.round(x), y: Math.round(y),
+      type: "tapHeart", x: Math.round(x), y: Math.round(y),
       angleDeg: Math.round((baseAngle * 180) / Math.PI * 10) / 10,
       paletteIndex: palIdx,
-      size: Math.round(size * 10) / 10,
-      widthPx: Math.round(totalW),
-      text: "小咩我爱你",
-      hasHeart: true,
-      perCharColor: true,
+      widthPx: Math.round(2 * r), heightPx: Math.round(1.82 * r),
     });
     if (recentTexts.length > 40) recentTexts.shift();
 
-    spawnPerimeterSparkles(x, y - 10, totalW * 0.48, pal);
+    spawnTapHeartAccent(x, y - 12, r, pal);
     playTapGlass();
     wakeLoop();
+    return true;
+  }
+
+  // 修长饱满的圆润爱心路径：半宽 r，总宽约 2r、高约 1.82r，比例优雅
+  function tracePrettyHeart(c, x, y, r, rot) {
+    c.save();
+    c.translate(x, y);
+    if (rot) c.rotate(rot);
+    c.beginPath();
+    c.moveTo(0, 0.88 * r);
+    c.bezierCurveTo(-0.18 * r, 0.58 * r, -1.0 * r, 0.16 * r, -1.0 * r, -0.32 * r);
+    c.bezierCurveTo(-1.0 * r, -0.78 * r, -0.52 * r, -1.02 * r, -0.2 * r, -0.82 * r);
+    c.bezierCurveTo(-0.08 * r, -0.74 * r, -0.02 * r, -0.62 * r, 0, -0.56 * r);
+    c.bezierCurveTo(0.02 * r, -0.62 * r, 0.08 * r, -0.74 * r, 0.2 * r, -0.82 * r);
+    c.bezierCurveTo(0.52 * r, -1.02 * r, 1.0 * r, -0.78 * r, 1.0 * r, -0.32 * r);
+    c.bezierCurveTo(1.0 * r, 0.16 * r, 0.18 * r, 0.58 * r, 0, 0.88 * r);
+    c.closePath();
+    c.restore();
+  }
+
+  function drawTapHeart(h, overrideAge) {
+    const age = overrideAge != null ? overrideAge : (performance.now() - h.bornAt) / 1000;
+    if (age > h.life) return false;
+    if (age < 0) return true;
+
+    const t = age / h.life;
+    const pop = springPop(age);
+    const beat = 1 + 0.055 * Math.pow(Math.max(0, Math.sin(Math.max(0, age - 0.18) * 9)), 6);
+    const fadePhase = t > 0.62 ? (t - 0.62) / 0.38 : 0;
+    const fadeScale = 1 - 0.32 * Math.pow(fadePhase, 1.3);
+    const sc = Math.max(0.001, pop * beat * fadeScale);
+    let alpha = clamp(age / 0.05, 0, 1);
+    if (fadePhase > 0) alpha *= clamp(1 - fadePhase, 0, 1);
+    if (alpha <= 0.01) return true;
+
+    const gy = h.y - easeOutCubic(clamp(t, 0, 1)) * 17;
+    const gx = h.x + Math.sin(age * 4.5) * 2.4;
+    const rot = h.rot + Math.sin(age * 3.6) * 0.045;
+    const r = h.r;
+    const pal = h.pal;
+
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.rotate(rot);
+    ctx.scale(sc, sc);
+    ctx.globalAlpha = alpha;
+
+    // 1. 背后柔柔的粉光晕（径向渐变，无硬边）
+    const halo = ctx.createRadialGradient(0, 0, r * 0.25, 0, 0, r * 1.65);
+    halo.addColorStop(0, "rgba(255,120,180,0.34)");
+    halo.addColorStop(0.6, "rgba(255,110,175,0.14)");
+    halo.addColorStop(1, "rgba(255,110,175,0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.65, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. 糖果渐变本体 + 柔光外发光
+    tracePrettyHeart(ctx, 0, 0, r, 0);
+    ctx.shadowColor = pal.glow;
+    ctx.shadowBlur = 15;
+    const grad = ctx.createLinearGradient(-r * 0.55, -r * 0.95, r * 0.45, r * 0.9);
+    grad.addColorStop(0, pal.top);
+    grad.addColorStop(0.32, pal.mid);
+    grad.addColorStop(1, pal.bot);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // 3. 高光与反光（裁剪在爱心内部，绝不溢出去）
+    ctx.save();
+    ctx.clip();
+    // 左上圆瓣玻璃月牙高光
+    ctx.save();
+    ctx.translate(-0.44 * r, -0.46 * r);
+    ctx.rotate(-0.58);
+    ctx.fillStyle = "rgba(255,255,255,0.62)";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.27, r * 0.115, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // 左中一颗小圆亮点
+    ctx.fillStyle = "rgba(255,255,255,0.78)";
+    ctx.beginPath();
+    ctx.arc(-0.63 * r, -0.16 * r, r * 0.055, 0, Math.PI * 2);
+    ctx.fill();
+    // 右上圆瓣一点柔高光
+    ctx.fillStyle = "rgba(255,255,255,0.42)";
+    ctx.beginPath();
+    ctx.ellipse(0.46 * r, -0.5 * r, r * 0.13, r * 0.07, 0.5, 0, Math.PI * 2);
+    ctx.fill();
+    // 底部尖角内侧一点暖粉内反光
+    const inner = ctx.createRadialGradient(0, r * 0.42, 0, 0, r * 0.42, r * 0.52);
+    inner.addColorStop(0, "rgba(255,210,230,0.32)");
+    inner.addColorStop(1, "rgba(255,210,230,0)");
+    ctx.fillStyle = inner;
+    ctx.fillRect(-r, -r, 2 * r, 2 * r);
+    ctx.restore();
+
+    // 4. 奶油亮粉细描边，轮廓干净清透
+    tracePrettyHeart(ctx, 0, 0, r, 0);
+    ctx.lineWidth = 1.15;
+    ctx.strokeStyle = "rgba(255,248,252,0.95)";
+    ctx.stroke();
+
+    // 5. 右上角一闪一闪的小星芒点缀
+    const tw = 0.55 + 0.45 * Math.sin(age * 14);
+    drawSparkle(ctx, 0.58 * r, -0.62 * r, r * 0.22 * tw, age * 1.6, "#ffffff", 0.92);
+
+    ctx.restore();
+    return true;
   }
 
   function drawTextGroup(g) {
@@ -470,6 +557,7 @@
     // 大图/情书等弹层打开时绝不在上面乱画
     if (isOverlayBusy()) {
       texts.length = 0;
+      tapHearts.length = 0;
       particles.length = 0;
       rings.length = 0;
       return;
@@ -497,6 +585,16 @@
       ctx.shadowBlur = 0;
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     }
+
+    // 指尖小爱心画在最上层
+    for (let i = tapHearts.length - 1; i >= 0; i--) {
+      let keep = false;
+      try { keep = drawTapHeart(tapHearts[i]); } catch (e) { window.__fxLastError = String(e && e.stack || e); }
+      if (!keep) tapHearts.splice(i, 1);
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    }
   }
 
   // ---------------- 5. 主循环（空闲自动休眠省电） ----------------
@@ -506,7 +604,7 @@
     if (!ctx) return;
     drawSceneFrame();
     try { window.__fxFrameCount = (window.__fxFrameCount || 0) + 1; } catch (e) {}
-    if (texts.length || particles.length || rings.length) {
+    if (texts.length || tapHearts.length || particles.length || rings.length) {
       rafId = requestAnimationFrame(frame);
     } else {
       ctx.clearRect(0, 0, W, H);
@@ -575,6 +673,7 @@
   function openLetter() {
     if (!letterModal) return;
     texts.length = 0;
+    tapHearts.length = 0;
     particles.length = 0;
     rings.length = 0;
     if (ctx) ctx.clearRect(0, 0, W, H);
@@ -695,8 +794,8 @@
 
   // 定时保底清理：任何弹层一打开立刻擦掉残留弹字
   setInterval(() => {
-    if (isOverlayBusy() && (texts.length || particles.length)) {
-      texts.length = 0; particles.length = 0; rings.length = 0;
+    if (isOverlayBusy() && (texts.length || tapHearts.length || particles.length || rings.length)) {
+      texts.length = 0; tapHearts.length = 0; particles.length = 0; rings.length = 0;
       if (ctx) ctx.clearRect(0, 0, W, H);
     }
   }, 120);
@@ -706,22 +805,49 @@
     flush: () => { drawSceneFrame(); return texts.length; },
     renderPreview: (mode, ageSec = 0.45, points = []) => {
       const now = performance.now();
-      texts.length = 0; particles.length = 0; rings.length = 0;
+      texts.length = 0; tapHearts.length = 0; particles.length = 0; rings.length = 0;
       ctx.clearRect(0, 0, W, H);
       if (mode === "tap") {
         const pts = points.length ? points : [[W * 0.5, H * 0.45]];
         pts.forEach(([x, y], i) => {
           lastSpawnAt = -9999;
+          const before = tapHearts.length;
           spawnTapLove(x, y);
-          const g = texts[texts.length - 1];
-          const offset = ageSec + i * 0.03;
-          g.bornAt = now - offset * 1000;
+          // 把生成的爱心平移到精确坐标并固定到指定时间点，方便预览真实形态
+          for (let k = tapHearts.length; k > before; k--) {
+            const h = tapHearts[k - 1];
+            h.x = x; h.y = y - 12;
+            h.bornAt = now - ageSec * 1000;
+          }
         });
-        for (const p of particles) p.bornAt = now - Math.min(ageSec * 0.45, 0.22) * 1000;
-        for (const r of rings) r.bornAt = now - Math.min(ageSec * 0.45, 0.18) * 1000;
-        drawSceneFrame();
+        for (const p of particles) p.bornAt = now - Math.min(ageSec * 0.45, 0.2) * 1000;
+        for (const r of rings) r.bornAt = now - Math.min(ageSec * 0.45, 0.16) * 1000;
+        // 手动按固定时间点渲染一遍（不走实时时钟，保证预览帧清晰停在盛开姿态）
+        ctx.clearRect(0, 0, W, H);
+        for (const r of rings) {
+          const t = Math.min(1, Math.max(0, ageSec * 0.45 / r.life));
+          const rad = r.r0 + easeOutCubic(t) * (r.rMax || 40);
+          ctx.save();
+          ctx.strokeStyle = `${r.color}${(0.4 * (1 - t)).toFixed(3)})`;
+          ctx.lineWidth = 1.3;
+          ctx.beginPath(); ctx.arc(r.x, r.y, rad, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
+        for (const p of particles) {
+          const t = Math.min(ageSec * 0.45, 0.35);
+          if (t < 0 || t > p.life) continue;
+          const damp = (1 - Math.exp(-p.k * t)) / p.k;
+          const px = p.ox + p.vx0 * damp, py = p.oy + (p.grav / p.k) * t + (p.vy0 - p.grav / p.k) * damp;
+          ctx.save(); ctx.globalAlpha = 0.85 * (1 - t / p.life);
+          if (p.type === "sparkle") drawSparkle(ctx, px, py, p.size, p.rot0, p.color, 1);
+          else drawHeartSolid(ctx, px, py, p.size, p.rot0, p.color);
+          ctx.restore();
+        }
+        for (const h of tapHearts) drawTapHeart(h, ageSec);
+        // 清空内部状态避免留下过期数据
+        texts.length = 0; tapHearts.length = 0; particles.length = 0; rings.length = 0;
       }
-      return { texts: texts.length, particles: particles.length, err: window.__fxLastError || null };
+      return { texts: texts.length, hearts: tapHearts.length, particles: particles.length, err: window.__fxLastError || null };
     },
     spawnTapLove: (x, y) => spawnTapLove(x, y),
     playHeartFeedback: (x, y) => playHeartFeedback(x, y),
@@ -744,6 +870,7 @@
         sfxPlayCount,
         lastSfxChannel,
         activeTexts: texts.length,
+        activeHearts: tapHearts.length,
         totalTapSpawns,
         recentTexts: recentTexts.slice(-8),
         heartShows: 0,
