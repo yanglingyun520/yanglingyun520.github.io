@@ -1,7 +1,7 @@
 // ============================================================
 // app.js — MediaPipe 手势识别 + 全部 UI 交互
 // ============================================================
-import { bootScene, addPhoto, removePhoto, getScreenPhotos, highlightPhoto, pulsePhoto, setPortrait } from "./main.js";
+import { bootScene, addPhoto, removePhoto, getScreenPhotos, highlightPhoto, pulsePhoto, setPortrait } from "./main.js?v=20261226a";
 let HandLandmarker = null;
 let FilesetResolver = null;
 let modelProgressText = "";
@@ -886,7 +886,7 @@ function drawOverlay(landmarksList) {
 }
 
 function resizeTrail() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = 1; // 全屏轨迹层用 1x 分辨率绘制，省去 3/4 的透明画布清理开销
   els.trail.width = Math.floor(window.innerWidth * dpr);
   els.trail.height = Math.floor(window.innerHeight * dpr);
   els.trail.style.width = window.innerWidth + "px";
@@ -1049,16 +1049,24 @@ function updateHUD() {
     heart: ["比心 · 爱你", "收到小咩的爱心啦，送你一句悄悄话", 1],
   }[gesture.mode] || ["等待手势", "", 0.2];
 
-  els.gestureTitle.textContent = label[0];
-  els.gestureSub.textContent = label[1];
-  els.gestureMeter.style.transform = `scaleX(${clamp(label[2], 0.08, 1)})`;
+  if (els.gestureTitle.textContent !== label[0]) els.gestureTitle.textContent = label[0];
+  if (els.gestureSub.textContent !== label[1]) els.gestureSub.textContent = label[1];
+  const meterVal = Math.round(clamp(label[2], 0.08, 1) * 20) / 20;
+  if (updateHUD._lastMeter !== meterVal) {
+    updateHUD._lastMeter = meterVal;
+    els.gestureMeter.style.transform = `scaleX(${meterVal})`;
+  }
 
   const dockMode = gesture.mode === "pinch" ? "open" : (gesture.mode === "point" ? "spin" : gesture.mode);
-  els.gestureDock.querySelectorAll(".gesture-item").forEach(item => {
-    item.classList.toggle("is-active", item.dataset.gesture === dockMode);
-  });
+  if (updateHUD._lastDockMode !== dockMode) {
+    updateHUD._lastDockMode = dockMode;
+    els.gestureDock.querySelectorAll(".gesture-item").forEach(item => {
+      item.classList.toggle("is-active", item.dataset.gesture === dockMode);
+    });
+  }
 
-  els.handCount.textContent = gesture.handCount + " / 2";
+  const hcText = gesture.handCount + " / 2";
+  if (els.handCount.textContent !== hcText) els.handCount.textContent = hcText;
   els.cameraPanel.classList.toggle("is-tracking", gesture.handPresent);
   if (els.videoPlaceholder) els.videoPlaceholder.style.opacity = (stream && els.webcam.classList.contains("is-playing")) ? "0" : (gesture.handPresent ? "0" : "1");
 }
@@ -1434,7 +1442,7 @@ async function requestCameraStream() {
   }
   const gum = (c) => withTimeout(navigator.mediaDevices.getUserMedia(c), 22000, "gum");
   try {
-    return await gum({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+    return await gum({ video: { facingMode: "user", width: { ideal: 480 }, height: { ideal: 360 } }, audio: false });
   } catch (e) {
     if (e && (e.name === "NotAllowedError" || e.name === "SecurityError" || String(e.message || "").startsWith("TIMEOUT_gum"))) throw e;
     return await gum({ video: true, audio: false });
@@ -1626,14 +1634,17 @@ document.addEventListener("fullscreenchange", () => {
 function startLoop() {
   if (loopRunning) return;
   loopRunning = true;
-  let lastLoadHintAt = 0;
+  let lastInferAt = 0;
+  let lastInferCost = 24;
+  let lastHintAt = 0;
+  let lastIdleClearAt = 0;
 
   function frame(t) {
     requestAnimationFrame(frame);
     if (!stream || els.webcam.readyState < 2) return;
     if (!handLandmarker) {
-      if (t - lastLoadHintAt > 350) {
-        lastLoadHintAt = t;
+      if (t - lastHintAt > 300) {
+        lastHintAt = t;
         if (els.videoPlaceholder) els.videoPlaceholder.style.opacity = "0";
         if (els.gestureTitle) els.gestureTitle.textContent = "摄像头已开 · 手势准备中";
         if (els.gestureSub) els.gestureSub.textContent = modelProgressText || "正在准备手势引擎，镜头画面已正常";
@@ -1643,25 +1654,43 @@ function startLoop() {
       }
       return;
     }
-    if (els.webcam.currentTime === lastVideoTime) return;
+    // 自适应节流：保证每次推理后留出充足主线程时间给 3D 渲染（识别只占约 1/4 预算，频率约 6~10 次/秒）
+    const minInterval = Math.max(95, Math.min(210, lastInferCost * 2.6));
+    if (t - lastInferAt < minInterval) {
+      // 手离开画面时低频清理一次轨迹，避免每帧全屏透明擦除
+      if (gesture.palmPath.length === 0 && t - lastIdleClearAt > 150) {
+        lastIdleClearAt = t;
+        trailCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      }
+      return;
+    }
+    if (els.webcam.currentTime === lastVideoTime && (t - lastInferAt) < 350) return;
     lastVideoTime = els.webcam.currentTime;
+    lastInferAt = t;
 
+    const inferStart = performance.now();
     let results;
     try {
       results = handLandmarker.detectForVideo(els.webcam, t);
     } catch (e) {
-      console.error("detectForVideo", e);
+      console.warn("detectForVideo", e);
       return;
     }
+    const cost = performance.now() - inferStart;
+    lastInferCost = lastInferCost * 0.7 + cost * 0.3;
 
     let landmarks = [];
     try { landmarks = updateGesture(results) || []; } catch (e) { console.warn("updateGesture", e); }
+    // KNN/NN 训练预测只在 ML 接管或训练面板打开时计算，平时完全用轻量 3D 规则
     try {
-      const learnLm = currentLandmarks[leadHandIdx] || currentLandmarks[0];
-      recognize(learnLm || null);
-      applyTakeover();
+      const panel = document.getElementById("trainer-panel");
+      const needMl = learnConfig.takeover || (panel && !panel.classList.contains("is-hidden"));
+      if (needMl) {
+        const learnLm = currentLandmarks[leadHandIdx] || currentLandmarks[0];
+        recognize(learnLm || null);
+        if (learnConfig.takeover) applyTakeover();
+      }
     } catch (e) {}
-    // 每一段独立容错：任何一段异常都绝不影响手势状态栏和OK情话触发
     try { drawOverlay(landmarks); } catch (e) {}
     try { drawTrail(); } catch (e) {}
     try { updateHUD(); } catch (e) {}

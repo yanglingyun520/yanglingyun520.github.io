@@ -877,8 +877,10 @@ export function bootScene() {
   booted = true;
 
   const canvas = document.getElementById("scene-canvas");
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const isMobileView = window.innerWidth < 820 || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+  // 手机端粒子发光点自带柔边 shader，关 MSAA 并把像素比上限降到 1.5，可省下大半显存带宽且视觉几乎无损
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobileView, alpha: false, powerPreference: "high-performance" });
+  renderer.setPixelRatio(isMobileView ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
