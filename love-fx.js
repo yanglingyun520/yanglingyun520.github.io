@@ -710,7 +710,9 @@ import { gesture } from "./store.js";
   }
 
   function drawFreePart(p, dt) {
-    p.age += dt;
+    if (p.bornAt == null) p.bornAt = performance.now() - (p.age || 0) * 1000;
+    p.age = (performance.now() - p.bornAt) / 1000;
+    if (p.size == null && p.pr != null) p.size = p.pr * 0.95;
     if (p.age < 0 || p.age > p.life) return p.age < 0;
 
     if (p.free) {
@@ -741,7 +743,7 @@ import { gesture } from "./store.js";
       drawSparkle(ctx, p.x, p.y, p.size * tw, p.rot, p.color, 1);
     } else {
       const rot = clamp(p.rot, -0.9, 0.9) + (p.fall ? Math.sin(p.age * 4) * 0.22 : 0);
-      drawHeartSolid(ctx, p.x, p.y, p.size, rot, p.color, null);
+      drawHeartSolid(ctx, p.x, p.y, (p.size != null ? p.size : (p.pr || 6)), rot, p.color, null);
     }
     ctx.restore();
     return p.y < H + 80;
@@ -750,7 +752,8 @@ import { gesture } from "./store.js";
   function updateRings(dt) {
     for (let i = rings.length - 1; i >= 0; i--) {
       const r = rings[i];
-      r.age += dt;
+      if (r.bornAt == null) r.bornAt = performance.now() - (r.age || 0) * 1000;
+      r.age = (performance.now() - r.bornAt) / 1000;
       const t = r.age / r.life;
       if (t >= 1) { rings.splice(i, 1); continue; }
       const e = easeOutCubic(t);
@@ -783,7 +786,12 @@ import { gesture } from "./store.js";
       updateShow(dt);
 
       for (let i = texts.length - 1; i >= 0; i--) {
-        if (!drawTextGroup(texts[i], dt)) texts.splice(i, 1);
+        let keep = false;
+        try { keep = drawTextGroup(texts[i]); } catch (e) { window.__fxLastError = String(e && e.stack || e); }
+        if (!keep) {
+          texts.splice(i, 1);
+          try { ctx.restore(); } catch (e) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); }
+        }
       }
 
       for (let i = particles.length - 1; i >= 0; i--) {
@@ -798,8 +806,10 @@ import { gesture } from "./store.js";
 
       updateRings(dt);
     } catch (err) {
-      try { ctx.restore(); } catch (e) {}
+      try { window.__fxLastError = String((err && err.stack) || err); } catch (e) {}
+      try { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.globalAlpha = 1; } catch (e) {}
     }
+    try { window.__fxFrameCount = (window.__fxFrameCount || 0) + 1; } catch (e) {}
 
     const showBusy = activeShow && ((performance.now() - activeShow.bornAt < 7200) || activeShow.freeParts.some((p) => p.age < p.life));
     const rainAlive = particles.some((p) => p.age < p.life - 0.01);
@@ -920,6 +930,9 @@ import { gesture } from "./store.js";
       heartShows: heartShowCount,
       letterOpen: !!(letterModal && letterModal.classList.contains("is-open")),
       particles: particles.length + (activeShow ? activeShow.freeParts.length : 0),
+      showAge: activeShow ? Math.round((performance.now() - activeShow.bornAt)) / 1000 : null,
+      frameCount: window.__fxFrameCount || 0,
+      lastError: window.__fxLastError || null,
     }),
   };
 })();
