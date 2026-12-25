@@ -851,37 +851,47 @@ import { gesture } from "./store.js";
     tracking = true;
     unlockAllAudio();
   }, true);
+  document.addEventListener("pointercancel", () => { tracking = false; }, true);
 
   document.addEventListener("touchend", () => { unlockAllAudio(); }, true);
   document.addEventListener("click", () => { unlockAllAudio(); }, false);
 
-  document.addEventListener("pointerup", (e) => {
-    try { ensureSfxCtx(); } catch (err) {}
-    if (!tracking) return;
-    tracking = false;
-    if (e.button !== undefined && e.button !== 0) return;
-    const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
-    if (moved > 14 || performance.now() - downT > 850) return;
-
-    // 必须在圣诞树体验画面内；情书、大图、相册打开时不乱弹
-    if (!isEntered()) return;
-    if (letterModal && letterModal.classList.contains("is-open")) return;
-    if (isViewerOpen()) return;
+  function isOverlayBusy() {
+    if (letterModal && letterModal.classList.contains("is-open")) return true;
+    if (isViewerOpen()) return true;
     const memPanel = $("memory-panel");
-    if (memPanel && (memPanel.classList.contains("is-open") || memPanel.classList.contains("open"))) return;
+    if (memPanel && (memPanel.classList.contains("is-open") || memPanel.classList.contains("open"))) return true;
+    const dedEditor = $("dedication-editor") || document.querySelector(".dedication-editor");
+    if (dedEditor && (dedEditor.classList.contains("is-open") || dedEditor.classList.contains("is-visible"))) return true;
+    return false;
+  }
+
+  // 用 capture 阶段的 click 触发弹字：不受画布 pointer capture / 手势取消影响，点一下就出一组
+  window.addEventListener("click", (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!isEntered() || isOverlayBusy()) return;
 
     const target = e.target;
     if (target && typeof target.closest === "function") {
-      // 只排除真正的功能按钮和弹窗面板；点到小卡、底部署名等画面其他位置照样弹出表白字
       if (target.closest("button, a, input, textarea, select, label, .top-actions, .love-letter-modal, .photo-viewer, .memory-panel, #memory-panel, .panel-scrim, #intro, .dedication-editor")) {
         return;
       }
     }
-    // 若刚点击中了树上的 3D 照片，app.js 已同步打开大图，此时只开大图不弹字
-    if (isViewerOpen()) return;
 
-    spawnTapLove(e.clientX, e.clientY);
-  }, false);
+    const x = e.clientX || downX;
+    const y = e.clientY || downY;
+    if (e.detail > 0 && downT) {
+      const moved = Math.hypot(x - downX, y - downY);
+      if (moved > 24 || performance.now() - downT > 1200) return; // 拖动转圣诞树不弹，只有轻点弹
+    }
+
+    // 延迟 90ms 让业务 click 先跑完：若点中了 3D 照片打开大图/或打开情书，则只安静展示内容不叠弹字
+    setTimeout(() => {
+      if (!isEntered() || isOverlayBusy()) return;
+      spawnTapLove(x, y);
+    }, 90);
+  }, true);
 
   // 调试/自检接口（不影响页面视觉）
   window.__loveFx = {

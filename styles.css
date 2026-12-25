@@ -3580,3 +3580,8 @@ textarea:focus {
   .love-letter-badge { font-size: 10px; letter-spacing: 0.16em; }
   .love-letter-sign { font-size: 13px; }
 }
+
+/* 情书浮在星光特效之上，避免爱心雨遮挡文字；照片大图打开时隐藏特效画布 */
+.love-letter-modal { z-index: 140 !important; }
+html.viewer-open #love-fx-canvas, body.viewer-open #love-fx-canvas,
+#experience.viewer-open #love-fx-canvas { opacity: 0 !important; }
