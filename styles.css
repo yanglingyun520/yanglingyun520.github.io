@@ -3867,3 +3867,31 @@ html.viewer-open #love-fx-canvas, body.viewer-open #love-fx-canvas,
   background: #ff7fb8; box-shadow: 0 0 8px #ff7fb8;
   animation: camHintPulse 2s ease-in-out infinite;
 }
+
+/* v20261225t 镜头画面干净无占位字 + 开摄像头时顶部情书小卡不挡树不挡圆牌 */
+.camera-panel.is-live .video-placeholder,
+#experience.is-live .video-placeholder { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
+@media (max-width: 720px) {
+  #experience.is-live .love-note-entry {
+    display: flex !important;
+    top: 64px !important;
+    bottom: auto !important;
+    left: 18px !important;
+    right: 18px !important;
+    width: auto !important;
+    max-width: 340px !important;
+    margin: 0 auto !important;
+    height: 42px !important;
+    padding: 6px 13px !important;
+    border-radius: 999px !important;
+    transform: none !important;
+    gap: 8px !important;
+    z-index: 23 !important;
+    background: rgba(46, 18, 34, 0.72) !important;
+  }
+  #experience.is-live .love-note-entry__icon { display: none !important; }
+  #experience.is-live .love-note-entry__body { flex: 1; min-width: 0; }
+  #experience.is-live .love-note-entry__title { font-size: 12px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #experience.is-live .love-note-entry__preview { display: none !important; }
+  #experience.is-live .love-note-entry__cta { font-size: 11px !important; flex-shrink: 0; }
+}

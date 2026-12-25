@@ -1032,7 +1032,7 @@ function updateHUD() {
 
   els.handCount.textContent = gesture.handCount + " / 2";
   els.cameraPanel.classList.toggle("is-tracking", gesture.handPresent);
-  els.videoPlaceholder.style.opacity = gesture.handPresent ? "0" : "1";
+  if (els.videoPlaceholder) els.videoPlaceholder.style.opacity = (stream && els.webcam.classList.contains("is-playing")) ? "0" : (gesture.handPresent ? "0" : "1");
 }
 
 /* ============================================================
