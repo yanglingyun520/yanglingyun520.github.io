@@ -31,6 +31,7 @@
   var BASE_SRC = './audio/glass-song.mp3?v=20261225h';
   var musicOn = true;
   var needReload = false;
+  var lastReloadAt = 0;
 
   function isEntered() {
     var exp = document.getElementById('experience');
@@ -71,10 +72,16 @@
       // 自愈关键：HTML <audio> 遇到网络抖动/断流进入 error 或 networkState===3(NETWORK_NO_SOURCE) 后，
       // 直接调 play() 永远无效，必须换 URL 重新 load() 并在当前手势里立刻 play()
       if (needReload || bgm.error || bgm.networkState === 3) {
-        needReload = false;
-        try { bgm.pause(); } catch (e) {}
-        try { bgm.src = BASE_SRC + '&r=' + Date.now(); } catch (e) {}
-        try { bgm.load(); } catch (e) {}
+        var nowMs = Date.now();
+        if (nowMs - lastReloadAt >= 4000) {
+          lastReloadAt = nowMs;
+          needReload = false;
+          // 注意：必须用同一个固定 URL！乱加时间戳会让 CDN 回源拉全量导致慢/503，而 load() 本身就会重置错误状态
+          try { bgm.load(); } catch (e) {}
+        } else if (bgm.networkState === 3 || bgm.error) {
+          syncUI();
+          return false;
+        }
       }
       bgm.muted = false;
       bgm.volume = VOL;
