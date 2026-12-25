@@ -538,14 +538,10 @@ function updateGesture(results) {
   }
   const tHeartNow = now();
   const oneHandHeart = hs.some(h => h.heart);
-  let heartNow = oneHandHeart || twoHandHeart || tHeartNow < heartHoldUntil;
+  let heartNow = false; // 比心动作已关闭：不触发动作、不改变树形、不抢占其它手势
   if (oneHandHeart || twoHandHeart) heartHoldUntil = tHeartNow + 220;
 
-  // 比心脉冲：从无到有时触发一次满树爱心 + 甜甜情话（冷却 4.2s）
-  if (heartNow && !heartPrev && tHeartNow > heartCooldownUntil && !(learnConfig.takeover && !learnConfig.previewMode)) {
-    gesture.heartPulse++;
-    heartCooldownUntil = tHeartNow + 4200;
-  }
+  // 比心脉冲已停用（保留冷却变量同步，绝不累加 heartPulse）
   heartPrev = heartNow;
 
   gesture.pinch = hs.some(h => h.pinch) && !okNow && !heartNow;
@@ -1198,6 +1194,8 @@ if (els.welcomeClose) els.welcomeClose.addEventListener("click", dismissWelcome)
 
 let __giftEntered = false;
 function enterExperience(withCamera) {
+  // 点进去的第一时间（同步用户手势内）立刻播放《玻璃》
+  try { if (window.__glassMusic) window.__glassMusic.playNow(); } catch (err) {}
   if (__giftEntered && !withCamera) return;
   __giftEntered = true;
   root.classList.add("is-entered");
@@ -1247,7 +1245,7 @@ async function startCamera() {
     lastVideoTime = -1;
     enterExperience(true);
     startLoop();
-    showToast("摄像头已开启 · 试试比心、握拳或张开 ✦", 3600);
+    showToast("摄像头已开启 · 试试握拳、张开或旋掌 ✦", 3600);
   } catch (e) {
     console.error(e);
     showToast("摄像头没开成，先带你进来看圣诞树啦", 4200);
@@ -1259,6 +1257,7 @@ async function startCamera() {
 // 主按钮：手动点一下直接秒进圣诞树（不开摄像头、不下载模型、绝不卡）
 els.startCamera.addEventListener("click", (e) => {
   e.preventDefault();
+  try { if (window.__glassMusic) window.__glassMusic.playNow(); } catch (err) {}
   enterExperience(false);
   dismissWelcome();
 });
@@ -1371,18 +1370,13 @@ console.log("✅ 全部交互已绑定");
     if (e.target.closest && e.target.closest("button")) return;
     if (!__giftEntered) manualEnter();
   });
-  intro.addEventListener("pointerdown", (e) => {
-    if (e.target.closest && e.target.closest("button")) return;
-    if (!__giftEntered) manualEnter();
-  });
 })();
 
-// 祝福小卡片轻交互：点一下冒满树爱心 + 换一句祝福
+// 祝福小卡片轻交互：点一下换一句祝福（不触发比心爱心动作）
 (function () {
   const card = document.getElementById("blessing-card");
   if (!card) return;
   card.addEventListener("click", () => {
-    try { gesture.heartPulse++; } catch (e) {}
     try { window.__nextBlessing && window.__nextBlessing(); } catch (e) {}
   });
 })();

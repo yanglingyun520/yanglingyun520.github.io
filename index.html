@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#030b08">
 <title>亲爱的小咩 · 圣诞快乐</title>
-<link rel="stylesheet" href="./styles.css?v=20261225g">
+<link rel="stylesheet" href="./styles.css?v=20261225h">
 
 <!-- Three.js 模块映射：全部指向本地 vendor，彻底摆脱 CDN，离线可用 -->
 <script type="importmap">
@@ -20,6 +20,122 @@
 </head>
 <body>
 <noscript><div class="noscript">请开启 JavaScript 以点亮这棵树。</div></noscript>
+
+<!-- 《玻璃》主题曲音频：放在最前面，浏览器一解析 HTML 就优先下载缓冲（完整 3 分 05 秒循环版） -->
+<audio id="glass-bgm" src="./audio/glass-song.mp3?v=20261225h" preload="auto" loop playsinline webkit-playsinline x5-playsinline controlslist="nodownload noplaybackrate" style="position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;" aria-hidden="true"></audio>
+<script>
+(function () {
+  var bgm = document.getElementById('glass-bgm');
+  if (!bgm) return;
+  var VOL = 0.85;
+  var musicOn = true;
+  bgm.loop = true;
+  bgm.volume = VOL;
+  bgm.muted = false;
+
+  function isEntered() {
+    var exp = document.getElementById('experience');
+    return !!(exp && exp.classList.contains('is-entered'));
+  }
+
+  function syncUI() {
+    var btn = document.getElementById('music-toggle');
+    var hint = document.getElementById('music-tap-hint');
+    var playing = !bgm.paused && !bgm.ended;
+    if (btn) {
+      btn.classList.toggle('is-playing', playing && musicOn);
+      btn.classList.toggle('is-muted', !musicOn);
+      btn.classList.toggle('is-need-tap', musicOn && bgm.paused && isEntered());
+      var sp = btn.querySelector('span');
+      if (sp) sp.textContent = (playing && musicOn) ? '玻璃' : (musicOn ? '开音乐' : '音乐');
+      btn.setAttribute('aria-pressed', musicOn ? 'true' : 'false');
+      btn.title = (playing && musicOn) ? '正在循环播放：Gareth.T《玻璃》（点击暂停）' : (musicOn ? '点击立即播放《玻璃》' : '音乐已暂停（点击播放《玻璃》）');
+    }
+    if (hint) hint.classList.toggle('is-visible', musicOn && bgm.paused && isEntered());
+  }
+
+  function playNow() {
+    if (!musicOn) return false;
+    bgm.muted = false;
+    bgm.volume = VOL;
+    bgm.loop = true;
+    if (!bgm.paused && !bgm.ended) { syncUI(); return true; }
+    var p;
+    try { p = bgm.play(); } catch (e) { syncUI(); return false; }
+    if (p && typeof p.then === 'function') {
+      p.then(function () { bgm.volume = VOL; syncUI(); }).catch(function () { syncUI(); });
+    }
+    syncUI();
+    return true;
+  }
+
+  function pause() {
+    try { bgm.pause(); } catch (e) {}
+    syncUI();
+  }
+
+  function toggle() {
+    if (bgm.paused || !musicOn) {
+      musicOn = true;
+      playNow();
+    } else {
+      musicOn = false;
+      pause();
+    }
+    syncUI();
+  }
+
+  // 捕获阶段在任何隐藏封面的逻辑之前同步执行 .play()，绝不被浏览器收回手势权限
+  function onAnyGesture() {
+    if (musicOn && bgm.paused) playNow();
+  }
+  ['pointerdown', 'touchstart', 'touchend', 'click'].forEach(function (evName) {
+    window.addEventListener(evName, onAnyGesture, true);
+  });
+
+  // 顶部音乐按钮统一走这里（拦截冒泡，防止被其它模块重复切换）
+  document.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest && e.target.closest('#music-toggle');
+    if (b) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      toggle();
+    }
+  }, true);
+
+  // 提示条本身也可点击直接放歌
+  document.addEventListener('click', function (e) {
+    var t = e.target && e.target.closest && e.target.closest('#music-tap-hint');
+    if (t) { e.preventDefault(); e.stopPropagation(); musicOn = true; playNow(); }
+  }, true);
+
+  bgm.addEventListener('play', syncUI);
+  bgm.addEventListener('playing', function () {
+    syncUI();
+    try {
+      if ('mediaSession' in navigator && window.MediaMetadata) {
+        navigator.mediaSession.metadata = new MediaMetadata({ title: '玻璃', artist: 'Gareth.T 汤令山', album: '玻璃' });
+      }
+    } catch (e) {}
+  });
+  bgm.addEventListener('pause', syncUI);
+  bgm.addEventListener('canplay', function () {
+    if (musicOn && bgm.paused && isEntered()) { try { playNow(); } catch (e) {} }
+    syncUI();
+  });
+  bgm.addEventListener('ended', function () {
+    if (musicOn) { try { bgm.currentTime = 0; } catch (e) {} playNow(); }
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && musicOn && bgm.paused) { try { playNow(); } catch (e) {} }
+  });
+
+  try { bgm.load(); } catch (e) {}
+  syncUI();
+  window.__glassMusic = { audio: bgm, playNow: playNow, pause: pause, toggle: toggle, isOn: function () { return musicOn; }, syncUI: syncUI };
+})();
+</script>
 
 <main id="experience">
 
@@ -89,6 +205,7 @@
         <span>净屏观赏</span>
       </button>
     </nav>
+    <div class="music-tap-hint" id="music-tap-hint" role="status">♪ 点这里或点屏幕任意处，听《玻璃》</div>
   </header>
 
   <!-- ============ 手势状态提示 ============ -->
@@ -104,7 +221,7 @@
   <div class="move-hint">移动手掌，让光追随你的轨迹 ✦</div>
 
   <!-- ============ 左边祝福小卡（不挡主圣诞树） ============ -->
-  <aside class="blessing-card" id="blessing-card" aria-label="给小咩的祝福" title="点一下有惊喜">
+  <aside class="blessing-card" id="blessing-card" aria-label="给小咩的祝福" title="点一下换一句祝福">
     <div class="blessing-card__top">
       <div class="blessing-card__tree" aria-hidden="true">
         <svg viewBox="0 0 64 78" fill="none">
@@ -155,6 +272,25 @@
     <p class="blessing-card__rot" id="blessing-rot">“想一直陪你不是情话，是实话。”</p>
     <div class="blessing-card__sign">—— 你的杨凌云</div>
   </aside>
+
+  <!-- ============ 想对她说的话 · 固定展示小卡（点开直接看情书） ============ -->
+  <button type="button" class="love-note-entry" id="love-note-entry" aria-haspopup="dialog" aria-controls="love-letter-modal" title="点开看小狗狗想对你说的话">
+    <span class="love-note-entry__icon" aria-hidden="true">
+      <svg viewBox="0 0 32 32" fill="none">
+        <rect x="7.5" y="2.5" width="17" height="19" rx="2.5" fill="#fff0f6" stroke="#ff9ec7" stroke-width="1.3"/>
+        <path d="M16 13.2s-3.2-2-3.2-4c0-1.1.8-1.8 1.7-1.8.6 0 1.2.3 1.5.8.3-.5.9-.8 1.5-.8.9 0 1.7.7 1.7 1.8 0 2-3.2 4-3.2 4z" fill="#ff4f93"/>
+        <path d="M3 12.5L16 22l13-9.5V24a3 3 0 01-3 3H6a3 3 0 01-3-3V12.5z" fill="rgba(255,158,199,0.32)" stroke="#ff9ec7" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M3.8 13.5L16 22.5l12.2-9" stroke="#ffc4dc" stroke-width="1" opacity="0.7"/>
+      </svg>
+    </span>
+    <span class="love-note-entry__body">
+      <span class="love-note-entry__head">
+        <strong class="love-note-entry__title">小咩，有段心里话想跟你说</strong>
+        <em class="love-note-entry__cta">点开看 ›</em>
+      </span>
+      <span class="love-note-entry__preview">“不论以后你是什么样子，小狗狗永远都在你的身边。我会永远陪着你……”</span>
+    </span>
+  </button>
 
   <!-- ============ 左侧题字牌（To: xxx） ============ -->
   <div class="dedication" id="dedication">
@@ -211,14 +347,6 @@
         </svg>
       </span>
       <span class="gesture-item__copy"><b>OK · 心愿</b><small>浮现一句心里话</small></span>
-    </div>
-    <div class="gesture-item" data-gesture="heart">
-      <span class="gesture-item__icon">
-        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M16 26S5 19.5 5 12.5C5 8.9 7.8 6.5 11 6.5c2.3 0 4.1 1.3 5 3 0.9-1.7 2.7-3 5-3 3.2 0 6 2.4 6 6 0 7-11 13.5-11 13.5z"/>
-        </svg>
-      </span>
-      <span class="gesture-item__copy"><b>比心 · 爱心</b><small>满树爱心飞向你</small></span>
     </div>
   </div>
 
@@ -421,7 +549,7 @@
         <li><span class="legend-dot"></span>张开 · 散开缩放</li>
         <li><span class="legend-dot"></span>旋掌 · 顺逆时针转动</li>
         <li><span class="legend-dot"></span>OK 手势 · 浮现小情话</li>
-        <li><span class="legend-dot"></span>比心 · 满树爱心</li>
+        <li><span class="legend-dot"></span>轻点屏幕 · 飘出小告白</li>
       </ul>
 
       <div class="intro__guide">
@@ -457,12 +585,13 @@
       <p class="ll-promise">虽然本人说过无数的假话，但遇见了你之后嘛，就是：我爱你，只爱你，想永远只在你身边！这句话假不了一点！爱你小咩！</p>
     </div>
     <div class="love-letter-sign">—— 你的小狗狗</div>
-    <div class="love-letter-hint">轻点空白处，回到圣诞树旁</div>
+    <button class="love-letter-done" id="love-letter-done" type="button">我收到啦 · 回到圣诞树旁 ♥</button>
+    <div class="love-letter-hint">也可以轻点卡片外空白处收起</div>
   </div>
 </div>
 
-<script type="module" src="./app.js?v=20261225g"></script>
-<script type="module" src="./love-fx.js?v=20261225g"></script>
+<script type="module" src="./app.js?v=20261225h"></script>
+<script type="module" src="./love-fx.js?v=20261225h"></script>
 <script>
 (function () {
   var lines = [
