@@ -26,69 +26,40 @@ import { gesture } from "./store.js";
   bgm.src = BGM_URL;
   bgm.loop = true;
   bgm.preload = "auto";
-  bgm.volume = 0;
-  bgm.setAttribute("data-track", "玻璃 - Gareth.T");
+  bgm.volume = BGM_TARGET_VOL;
 
   let musicOn = true;
   let bgmStarted = false;
-  let bgmFadeTimer = null;
-
-  function fadeBgmTo(target, ms, onDone) {
-    if (bgmFadeTimer) { clearInterval(bgmFadeTimer); bgmFadeTimer = null; }
-    const from = bgm.volume;
-    const start = performance.now();
-    bgmFadeTimer = setInterval(() => {
-      const p = Math.min(1, (performance.now() - start) / ms);
-      const ease = p * p * (3 - 2 * p);
-      bgm.volume = Math.max(0, Math.min(1, from + (target - from) * ease));
-      if (p >= 1) {
-        clearInterval(bgmFadeTimer);
-        bgmFadeTimer = null;
-        if (onDone) onDone();
-      }
-    }, 50);
-  }
-
   let bgmPlayPending = false;
-  let bgmFadingIn = false;
 
   function tryStartBgm() {
-    if (!musicOn || bgmPlayPending) return;
-    // 已在播放且正在淡入或已达目标音量时，不重复 play、不重启淡入
-    if (!bgm.paused && bgmStarted && (bgmFadingIn || bgm.volume >= BGM_TARGET_VOL - 0.02)) {
-      return;
-    }
+    if (!musicOn) return;
+    if (!bgm.paused && bgmStarted) { bgm.volume = BGM_TARGET_VOL; updateMusicBtn(); return; }
+    if (bgmPlayPending) return;
     bgmPlayPending = true;
-    const wasFirst = !bgmStarted;
+    bgm.volume = BGM_TARGET_VOL;
     let p;
     try { p = bgm.play(); } catch (e) { bgmPlayPending = false; return; }
     if (p && typeof p.then === "function") {
       p.then(() => {
         bgmPlayPending = false;
+        if (!musicOn) { bgm.pause(); updateMusicBtn(); return; }
         bgmStarted = true;
+        bgm.volume = BGM_TARGET_VOL;
         updateMusicBtn();
-        if (!musicOn) { bgm.pause(); return; }
-        if (!bgmFadingIn && (wasFirst || bgm.volume < BGM_TARGET_VOL - 0.03)) {
-          bgmFadingIn = true;
-          fadeBgmTo(BGM_TARGET_VOL, wasFirst ? 2000 : 900, () => { bgmFadingIn = false; });
-        }
       }).catch(() => {
         bgmPlayPending = false;
       });
     } else {
       bgmPlayPending = false;
       bgmStarted = true;
-      bgmFadingIn = true;
-      fadeBgmTo(BGM_TARGET_VOL, 1800, () => { bgmFadingIn = false; });
+      bgm.volume = BGM_TARGET_VOL;
+      updateMusicBtn();
     }
   }
 
   function stopBgm() {
-    bgmFadingIn = false;
-    bgmPlayPending = false;
-    fadeBgmTo(0, 450, () => {
-      if (!musicOn) bgm.pause();
-    });
+    bgm.pause();
   }
 
   function updateMusicBtn() {
@@ -102,7 +73,6 @@ import { gesture } from "./store.js";
   function toggleMusic() {
     musicOn = !musicOn;
     if (musicOn) {
-      bgmStarted = false;
       tryStartBgm();
       playBuf("chime", 1.25, 0.16);
     } else {
@@ -116,67 +86,132 @@ import { gesture } from "./store.js";
   });
   bgm.addEventListener("play", updateMusicBtn);
   bgm.addEventListener("pause", updateMusicBtn);
-  // 预加载歌曲元数据
   try { bgm.load(); } catch (e) {}
 
-  // ---------------- 2. 动效音（Web Audio 并发 + 玻璃五声音阶） ----------------
+  // ---------------- 2. 动效音（双通道：Web Audio 优先 + HTMLAudio 池兜底，变调玻璃音阶） ----------------
   let sfxCtx = null;
   const sfxBuf = {};
   let sfxLoading = false;
+  const sfxPool = {};
+  const sfxPoolCursor = {};
+  const sfxHtmlReady = {};
+  let sfxPlayCount = 0;
+  let lastSfxChannel = "none";
   const PENTA = [0.89, 1.0, 1.122, 1.26, 1.335, 1.5, 1.682, 2.0];
   let tapNoteIdx = 2;
 
-  function ensureSfxCtx() {
-    if (!sfxCtx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return null;
-      try { sfxCtx = new AC(); } catch (e) { return null; }
+  // 预建 HTMLAudio 池（只 preload，不自动播放，用户点屏幕/比心才发声）
+  Object.entries(SFX_URLS).forEach(([key, url]) => {
+    const arr = [];
+    for (let i = 0; i < 3; i++) {
+      const a = new Audio();
+      a.preload = "auto";
+      a.src = url;
+      try { a.preservesPitch = false; a.webkitPreservesPitch = false; a.mozPreservesPitch = false; } catch (e) {}
+      a.addEventListener("canplay", () => { sfxHtmlReady[key] = true; });
+      a.addEventListener("loadeddata", () => { sfxHtmlReady[key] = true; });
+      a.addEventListener("playing", () => { sfxHtmlReady[key] = true; });
+      try { a.load(); } catch (e) {}
+      arr.push(a);
     }
-    if (sfxCtx && sfxCtx.state === "suspended") sfxCtx.resume().catch(() => {});
+    sfxPool[key] = arr;
+    sfxPoolCursor[key] = 0;
+  });
+
+  function ensureSfxCtx() {
+    try {
+      if (!sfxCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) sfxCtx = new AC();
+      }
+      if (sfxCtx && sfxCtx.state === "suspended") {
+        const r = sfxCtx.resume();
+        if (r && r.catch) r.catch(() => {});
+      }
+    } catch (e) {}
     return sfxCtx;
   }
 
   function decodeAudio(ctx, arrayBuffer) {
     return new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; resolve(v); } };
       try {
-        const r = ctx.decodeAudioData(arrayBuffer, (buf) => resolve(buf), () => resolve(null));
-        if (r && typeof r.then === "function") r.then(resolve).catch(() => resolve(null));
-      } catch (e) { resolve(null); }
+        const r = ctx.decodeAudioData(arrayBuffer, (buf) => finish(buf), () => finish(null));
+        if (r && typeof r.then === "function") r.then((b) => finish(b)).catch(() => finish(null));
+        setTimeout(() => finish(null), 8000);
+      } catch (e) { finish(null); }
     });
   }
 
   function loadSfxBuffers() {
     if (sfxLoading) return;
-    sfxLoading = true; // 先置位，防止任何重入
     const ctx = ensureSfxCtx();
     if (!ctx) return;
-    Object.entries(SFX_URLS).forEach(([key, url]) => {
-      fetch(url)
+    sfxLoading = true;
+    Promise.all(Object.entries(SFX_URLS).map(([key, url]) => {
+      if (sfxBuf[key]) return Promise.resolve(true);
+      return fetch(url)
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
         .then((ab) => decodeAudio(ctx, ab))
-        .then((buf) => { if (buf) sfxBuf[key] = buf; })
-        .catch(() => {});
-    });
+        .then((buf) => { if (buf) sfxBuf[key] = buf; return !!buf; })
+        .catch(() => false);
+    })).then(() => { sfxLoading = false; });
+  }
+
+  function playFromHtmlPool(key, rate, vol, delay) {
+    const run = () => {
+      const pool = sfxPool[key];
+      if (!pool || !pool.length) return;
+      try {
+        let a = pool.find((x) => x.paused || x.ended);
+        if (!a) {
+          sfxPoolCursor[key] = ((sfxPoolCursor[key] || 0) + 1) % pool.length;
+          a = pool[sfxPoolCursor[key]];
+        }
+        try { a.pause(); } catch (e) {}
+        try { if (a.readyState >= 1) a.currentTime = 0; } catch (e) {}
+        try { a.preservesPitch = false; a.webkitPreservesPitch = false; a.mozPreservesPitch = false; } catch (e) {}
+        a.playbackRate = rate;
+        a.volume = Math.max(0, Math.min(1, vol * 1.4));
+        const p = a.play();
+        if (p && typeof p.catch === "function") p.catch(() => {});
+        lastSfxChannel = "htmlaudio";
+        sfxPlayCount++;
+      } catch (e) {}
+    };
+    if (delay > 0.01) setTimeout(run, Math.round(delay * 1000));
+    else run();
   }
 
   function playBuf(key, rate = 1, vol = 0.2, delay = 0) {
-    if (!sfxCtx || sfxCtx.state !== "running") return;
-    const buf = sfxBuf[key];
-    if (!buf) return;
-    try {
-      const src = sfxCtx.createBufferSource();
-      src.buffer = buf;
-      src.playbackRate.value = rate;
-      const g = sfxCtx.createGain();
-      g.gain.value = vol;
-      src.connect(g);
-      g.connect(sfxCtx.destination);
-      const t0 = sfxCtx.currentTime + Math.max(0, delay);
-      src.start(t0);
-      src.onended = () => {
-        try { src.disconnect(); g.disconnect(); } catch (e) {}
+    // 通道 A：Web Audio（仅当 running 且 buffer 已就绪，绝不与 HTMLAudio 叠播）
+    if (sfxCtx && sfxCtx.state === "running" && sfxBuf[key]) {
+      const exec = () => {
+        try {
+          if (!sfxCtx || sfxCtx.state !== "running" || !sfxBuf[key]) return false;
+          const src = sfxCtx.createBufferSource();
+          src.buffer = sfxBuf[key];
+          src.playbackRate.value = rate;
+          const g = sfxCtx.createGain();
+          g.gain.value = vol;
+          src.connect(g);
+          g.connect(sfxCtx.destination);
+          src.start(sfxCtx.currentTime);
+          src.onended = () => { try { src.disconnect(); g.disconnect(); } catch (e) {} };
+          lastSfxChannel = "webaudio";
+          sfxPlayCount++;
+          return true;
+        } catch (e) { return false; }
       };
-    } catch (e) {}
+      if (delay > 0.01) {
+        setTimeout(() => { if (!exec()) playFromHtmlPool(key, rate, vol, 0); }, Math.round(delay * 1000));
+        return;
+      }
+      if (exec()) return;
+    }
+    // 通道 B：HTMLAudio 池（无需 AudioContext running，任何手机浏览器都能响）
+    playFromHtmlPool(key, rate, vol, delay);
   }
 
   function playTapGlass() {
@@ -188,16 +223,13 @@ import { gesture } from "./store.js";
   }
 
   function playHeartShowSound() {
-    // 玻璃风铃 + 水晶上行琶音（汇聚）
     playBuf("wind", 1.0, 0.18);
     const arp = [1.0, 1.25, 1.5, 1.667, 2.0, 2.5];
     arp.forEach((r, i) => playBuf("chime", r, 0.12, 0.06 + i * 0.105));
-    // 扑通、扑通两下心跳
     playBuf("chime", 0.75, 0.24, 1.24);
     playBuf("tap", 0.78, 0.2, 1.24);
     playBuf("chime", 0.92, 0.26, 1.66);
     playBuf("tap", 0.92, 0.22, 1.66);
-    // 绽放魔法星光 + 快速高音点缀
     playBuf("sparkle", 1.0, 0.3, 2.15);
     const popArp = [1.5, 1.68, 2.0, 2.5, 3.0];
     popArp.forEach((r, i) => playBuf("chime", r, 0.1, 2.16 + i * 0.055));
@@ -342,6 +374,7 @@ import { gesture } from "./store.js";
       heartDx,
       heartDelay,
       age: 0,
+      bornAt: performance.now(),
       life: rand(1.75, 2.2),
       driftX: rand(-28, 28),
       driftY: -rand(58, 95),
@@ -365,8 +398,8 @@ import { gesture } from "./store.js";
     wakeLoop();
   }
 
-  function drawTextGroup(g, dt) {
-    g.age += dt;
+  function drawTextGroup(g) {
+    g.age = (performance.now() - g.bornAt) / 1000;
     if (g.age > g.life) return false;
 
     const t = g.age / g.life;
@@ -543,6 +576,7 @@ import { gesture } from "./store.js";
     const { arr, cx, cy, S } = makeGatherParticles();
     activeShow = {
       age: 0,
+      bornAt: performance.now(),
       exploded: false,
       beat1: false,
       beat2: false,
@@ -603,7 +637,7 @@ import { gesture } from "./store.js";
   function updateShow(dt) {
     if (!activeShow) return;
     const s = activeShow;
-    s.age += dt;
+    s.age = (performance.now() - s.bornAt) / 1000;
 
     if (s.age < 2.15) {
       const hb = 1 + 0.14 * Math.exp(-Math.pow((s.age - 1.26) / 0.07, 2)) + 0.22 * Math.exp(-Math.pow((s.age - 1.68) / 0.09, 2));
@@ -740,7 +774,7 @@ import { gesture } from "./store.js";
   function frame(now) {
     rafId = null;
     if (!ctx) return;
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameT) / 1000 || 0.016));
+    const dt = Math.min(0.15, Math.max(0.001, (now - lastFrameT) / 1000 || 0.016));
     lastFrameT = now;
 
     ctx.clearRect(0, 0, W, H);
@@ -767,7 +801,7 @@ import { gesture } from "./store.js";
       try { ctx.restore(); } catch (e) {}
     }
 
-    const showBusy = activeShow && (activeShow.age < 7.0 || activeShow.freeParts.length > 0);
+    const showBusy = activeShow && ((performance.now() - activeShow.bornAt < 7200) || activeShow.freeParts.some((p) => p.age < p.life));
     const rainAlive = particles.some((p) => p.age < p.life - 0.01);
     if (texts.length || particles.length || rings.length || showBusy || rainAlive) {
       rafId = requestAnimationFrame(frame);
@@ -807,20 +841,22 @@ import { gesture } from "./store.js";
   let downX = 0, downY = 0, downT = 0, tracking = false;
 
   // 首次触摸/点击：解锁动效音 + 在真实用户手势里启动《玻璃》循环播放
-  document.addEventListener("pointerdown", (e) => {
-    downX = e.clientX; downY = e.clientY; downT = performance.now();
-    tracking = true;
+  function unlockAllAudio() {
     try { ensureSfxCtx(); } catch (err) {}
     try { loadSfxBuffers(); } catch (err) {}
     try { if (musicOn && (bgm.paused || !bgmStarted)) tryStartBgm(); } catch (err) {}
+  }
+  document.addEventListener("pointerdown", (e) => {
+    downX = e.clientX; downY = e.clientY; downT = performance.now();
+    tracking = true;
+    unlockAllAudio();
   }, true);
 
-  // 兜底：任何 click 完成进入体验后再确保歌曲在播（如键盘触发）
-  document.addEventListener("click", () => {
-    if (musicOn && bgm.paused) tryStartBgm();
-  }, false);
+  document.addEventListener("touchend", () => { unlockAllAudio(); }, true);
+  document.addEventListener("click", () => { unlockAllAudio(); }, false);
 
   document.addEventListener("pointerup", (e) => {
+    try { ensureSfxCtx(); } catch (err) {}
     if (!tracking) return;
     tracking = false;
     if (e.button !== undefined && e.button !== 0) return;
@@ -832,11 +868,12 @@ import { gesture } from "./store.js";
     if (letterModal && letterModal.classList.contains("is-open")) return;
     if (isViewerOpen()) return;
     const memPanel = $("memory-panel");
-    if (memPanel && memPanel.classList.contains("is-open")) return;
+    if (memPanel && (memPanel.classList.contains("is-open") || memPanel.classList.contains("open"))) return;
 
     const target = e.target;
     if (target && typeof target.closest === "function") {
-      if (target.closest("button, a, input, textarea, select, label, #blessing-card, .topbar, .top-actions, .gesture-pill, #dedication, #gesture-dock, .memory-panel, #memory-panel, .panel-scrim, .photo-viewer, .camera-panel, #intro, .love-letter-modal, .dedication-editor")) {
+      // 只排除真正的功能按钮和弹窗面板；点到小卡、底部署名等画面其他位置照样弹出表白字
+      if (target.closest("button, a, input, textarea, select, label, .top-actions, .love-letter-modal, .photo-viewer, .memory-panel, #memory-panel, .panel-scrim, #intro, .dedication-editor")) {
         return;
       }
     }
@@ -862,8 +899,11 @@ import { gesture } from "./store.js";
       bgmVolume: Math.round(bgm.volume * 100) / 100,
       bgmLoop: bgm.loop,
       bgmSrc: bgm.getAttribute("src"),
-      sfxLoaded: Object.keys(sfxBuf).filter((k) => !!sfxBuf[k]).length,
+      sfxLoaded: Object.keys(SFX_URLS).filter((k) => sfxBuf[k] || sfxHtmlReady[k]).length,
+      sfxDecoded: Object.keys(sfxBuf).filter((k) => !!sfxBuf[k]).length,
       sfxState: sfxCtx ? sfxCtx.state : "none",
+      sfxPlayCount,
+      lastSfxChannel,
       activeTexts: texts.length,
       totalTapSpawns,
       recentTexts: recentTexts.slice(-8),
