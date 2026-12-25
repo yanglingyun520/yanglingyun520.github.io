@@ -3895,3 +3895,7 @@ html.viewer-open #love-fx-canvas, body.viewer-open #love-fx-canvas,
   #experience.is-live .love-note-entry__preview { display: none !important; }
   #experience.is-live .love-note-entry__cta { font-size: 11px !important; flex-shrink: 0; }
 }
+
+/* v20261225u 小窗底部实时识别状态，小字号不换行 */
+.tracking-state { min-width: 0; flex: 1; overflow: hidden; }
+#tracking-label { display: inline-block; max-width: 100%; vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; letter-spacing: 0.01em; }

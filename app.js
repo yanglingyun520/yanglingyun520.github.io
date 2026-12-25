@@ -119,6 +119,7 @@ const els = {
 let handLandmarker = null;
 let modelPromise = null;
 let modelOk = false;
+let modelFailed = false;
 let cachedModelBytes = null;
 let modelBytesPromise = null;
 function ensureModel() {
@@ -136,6 +137,8 @@ let lastVideoTime = -1;
 let overlayCtx = els.overlay.getContext("2d");
 let trailCtx = els.trail.getContext("2d");
 const pinchStates = [false, false];
+const fistStates = [false, false];
+const fistSince = [0, 0];
 const pointStates = [false, false];   // 指向迟滞状态，防止边界抖动
 const okStates = [false, false];      // OK 迟滞状态
 const heartStates = [false, false];   // 单手比心迟滞状态
@@ -185,6 +188,8 @@ const now = () => performance.now();
  * 现在按 R 直接瞬时清干净，下一帧立刻按新手势重新判定。
  */
 function resetGestureState() {
+  fistStates[0] = fistStates[1] = false;
+  fistSince[0] = fistSince[1] = 0;
   pinchStates[0] = pinchStates[1] = false;
   pointStates[0] = pointStates[1] = false;
   okStates[0] = okStates[1] = false;
@@ -245,6 +250,8 @@ window.addEventListener("keydown", (e) => {
 
 // 训练面板的「重置识别」按钮 → 清规则层迟滞状态（ML 侧已由面板清）
 bus.on("ui:reset-gesture", () => {
+  fistStates[0] = fistStates[1] = false;
+  fistSince[0] = fistSince[1] = 0;
   pinchStates[0] = pinchStates[1] = false;
   pointStates[0] = pointStates[1] = false;
   okStates[0] = okStates[1] = false;
@@ -426,9 +433,9 @@ async function createHlWithTimeout(vision, bytes, delegate, ms) {
     baseOptions: { modelAssetBuffer: bytes, delegate },
     numHands: 2,
     runningMode: "VIDEO",
-    minHandDetectionConfidence: 0.55,
-    minHandPresenceConfidence: 0.55,
-    minTrackingConfidence: 0.5,
+    minHandDetectionConfidence: 0.25,
+    minHandPresenceConfidence: 0.3,
+    minTrackingConfidence: 0.35,
   };
   return createLandmarkerTracked(HandLandmarker.createFromOptions(vision, opts), ms, "create_" + delegate);
 }
@@ -451,21 +458,23 @@ async function loadHandModel() {
     return false;
   }
   const cdnWasm = "https://cdn.jsdelivr.net/gh/yanglingyun520/yanglingyun520.github.io@main/vendor/mediapipe/wasm";
-  const wasmBases = ["./vendor/mediapipe/wasm", cdnWasm];
+  // CDN 优先：GitHub Pages 对大 wasm 文件偶发 503 限流，jsDelivr 实测 2.5~4 秒下完
+  const wasmBases = [cdnWasm, "./vendor/mediapipe/wasm"];
+  modelFailed = false;
   for (let i = 0; i < wasmBases.length; i++) {
     const base = wasmBases[i];
     try {
-      modelProgressText = "加载手势引擎（快好了）…";
-      const vision = await withTimeout(FilesetResolver.forVisionTasks(base), 25000, "wasm_resolve");
+      modelProgressText = "引擎加载中…";
+      const vision = await withTimeout(FilesetResolver.forVisionTasks(base), 18000, "wasm_resolve");
       try {
-        modelProgressText = "初始化手势引擎…";
-        handLandmarker = await createHlWithTimeout(vision, bytes, "GPU", 38000);
+        modelProgressText = "手势启动中…";
+        handLandmarker = await createHlWithTimeout(vision, bytes, "GPU", 20000);
       } catch (eg) {
         if (!handLandmarker) {
           console.warn("GPU 引擎初始化失败/超时，回退 CPU", eg && eg.message);
-          modelProgressText = "切换兼容模式加载…";
-          const visionCpu = await withTimeout(FilesetResolver.forVisionTasks(base), 20000, "wasm_resolve_cpu");
-          handLandmarker = await createHlWithTimeout(visionCpu, bytes, "CPU", 35000);
+          modelProgressText = "兼容模式启动…";
+          const visionCpu = await withTimeout(FilesetResolver.forVisionTasks(base), 18000, "wasm_resolve_cpu");
+          handLandmarker = await createHlWithTimeout(visionCpu, bytes, "CPU", 20000);
         }
       }
       if (handLandmarker) {
@@ -477,11 +486,12 @@ async function loadHandModel() {
     } catch (err) {
       handLandmarker = null;
       console.warn("WASM 源加载失败，换下一个源", base, err && err.message);
-      modelProgressText = "切换加速线路加载…";
+      modelProgressText = "切换线路重试…";
     }
   }
   modelProgressText = "";
   modelOk = false;
+  modelFailed = true;
   setStatus("手势模型加载失败 · 点「手势」可重试", "error");
   return false;
 }
@@ -499,98 +509,90 @@ const CONNECTIONS = [
   [13,17],[17,18],[18,19],[19,20],[0,17],
 ];
 
+function d3(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
+}
 function angleAt(a, b, c) {
-  const v1x = a.x - b.x, v1y = a.y - b.y;
-  const v2x = c.x - b.x, v2y = c.y - b.y;
-  const m = Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y) || 1e-6;
-  return Math.acos(clamp((v1x * v2x + v1y * v2y) / m, -1, 1)) * 180 / Math.PI;
+  const v1x = a.x - b.x, v1y = a.y - b.y, v1z = (a.z || 0) - (b.z || 0);
+  const v2x = c.x - b.x, v2y = c.y - b.y, v2z = (c.z || 0) - (b.z || 0);
+  const m = (Math.hypot(v1x, v1y, v1z) * Math.hypot(v2x, v2y, v2z)) || 1e-6;
+  return Math.acos(clamp((v1x * v2x + v1y * v2y + v1z * v2z) / m, -1, 1)) * 180 / Math.PI;
 }
 
 function classifyHand(lm, handIdx) {
   const wrist = lm[0];
-  const scale = Math.max(dist2(wrist, lm[9]), 0.02);
-  const fingers = [[5,6,8], [9,10,12], [13,14,16], [17,18,20]];
-  let total = 0;
+  const scale = Math.max(d3(wrist, lm[9]), 0.03);
+  const fingers = [[5,6,7,8], [9,10,11,12], [13,14,15,16], [17,18,19,20]];
   const exts = [];
-  for (const [mcp, pip, tip] of fingers) {
-    // ① 角度法：mcp-pip-tip 夹角，越接近 180° 越直
-    const deg = angleAt(lm[mcp], lm[pip], lm[tip]);
-    const angleExt = clamp((deg - 60) / 82);            // 60°→0, 142°→1
-    // ② 距离法：指尖到手腕 / 指根到手腕。伸直时比值明显 >1，弯曲时接近 1
-    const mcpD = dist2(lm[mcp], wrist);
-    const tipD = dist2(lm[tip], wrist);
-    const distExt = clamp((tipD / (mcpD + 1e-6) - 1.08) / 0.55); // 1.08→0, 1.63→1
-    // 融合：角度为主、距离为辅，互补两种失效姿态（侧对镜头 / 指向镜头）
-    const e = clamp(angleExt * 0.7 + distExt * 0.3);
+  const wristRatios = [];
+  let total = 0;
+  for (const [mcp, pip, dip, tip] of fingers) {
+    // 纯三维长度比，天然免疫手掌朝向与二维透视旋转
+    const lenBone = d3(lm[mcp], lm[pip]) + d3(lm[pip], lm[dip]) + d3(lm[dip], lm[tip]);
+    const straight = lenBone > 1e-5 ? d3(lm[mcp], lm[tip]) / lenBone : 0;
+    const strExt = clamp((straight - 0.52) / 0.36);
+    const rW = d3(lm[tip], wrist) / Math.max(d3(lm[mcp], wrist), 1e-4);
+    wristRatios.push(rW);
+    const wrExt = clamp((rW - 1.02) / 0.62);
+    const e = clamp(strExt * 0.5 + wrExt * 0.5);
     exts.push(e);
     total += e;
   }
   const openness = total / 4;
-
   const idx = exts[0];
-  const othersMax = Math.max(exts[1], exts[2], exts[3]);
   const othersAvg = (exts[1] + exts[2] + exts[3]) / 3;
-
-  // 食指在 PIP 关节处的弯曲角：伸直约 165°
   const indexBend = angleAt(lm[5], lm[6], lm[8]);
-  // 食指指尖相对其余三指尖的「伸出距离」——比 2D 角度更抗手掌侧转
-  const tipD = [8, 12, 16, 20].map((i) => dist2(lm[i], wrist));
+  const tipD = [8, 12, 16, 20].map((i) => d3(lm[i], wrist));
   const indexReach = tipD[0] / ((tipD[1] + tipD[2] + tipD[3]) / 3 + 1e-6);
-
-  // —— 拇指状态：拇指尖(4)到小指根(17)的距离相对掌长，判断拇指是否张开 ——
-  const thumbSpread = dist2(lm[4], lm[17]) / scale;
-  const thumbOpen = thumbSpread > 0.95;
-
-  // 捏合：拇指尖与食指尖贴近，**且其余手指不是全弯**（全弯=握拳，必须排除）
-  // 这是修复「握拳被误判为捏合」的关键：握拳时拇指搭在食指上距离也很近，
-  // 但握拳的三指 exts 都很低；真正的捏合/OK 其余三指是伸开的。
-  const pinchRatio = dist2(lm[4], lm[8]) / scale;
-  const fingersCurled = othersAvg < 0.34;   // 其余三指基本都弯着 → 视为握拳倾向
+  const thumbOpen = (d3(lm[4], lm[17]) / scale) > 0.9;
+  const pinchRatio = d3(lm[4], lm[8]) / scale;
   const tHand = performance.now();
-  const wasPinch = pinchStates[handIdx];
-  // 严格进入 / 宽松保持；宽松保持超过 HYST_HOLD_MS 未再满足严格条件 → 强制过期
-  const pinchStrict = pinchRatio < 0.38;
-  let pinch = wasPinch ? pinchRatio < 0.55 : pinchStrict;
-  if (pinchStrict) pinchSince[handIdx] = tHand;
-  else if (wasPinch && tHand - pinchSince[handIdx] > HYST_HOLD_MS) pinch = false;
-  if (fingersCurled) pinch = false;          // 握拳优先，绝不判为捏合
-  pinchStates[handIdx] = pinch;
 
-  // 标准 OK 手势：拇指(4)+食指(8)捏成圈，中指(12)/无名指(16)/小指(20)三指伸直向上。
-  //   判据：圈(拇指食指近) + 中无小三指伸直 + 食指相对弯曲（凑向拇指成圈）。
-  //   带迟滞防止抖动。
-  const ringClosed = pinchRatio < 0.55;                 // 拇指食指成圈
-  const threeFingersUp = exts[1] > 0.52 && exts[2] > 0.52 && exts[3] > 0.52;
-  const okCircle = ringClosed && threeFingersUp;
+  // ① 握拳铁律：食指尖离手腕很近（rW < 1.06）且中指也未充分伸出（rW < 1.35）→ 一定是握拳/收拳
+  const fistRaw = wristRatios[0] < 1.06 && wristRatios[1] < 1.36;
+  const wasFist = !!fistStates[handIdx];
+  let fist = wasFist ? (wristRatios[0] < 1.12 && wristRatios[1] < 1.42) : fistRaw;
+  if (fistRaw) fistSince[handIdx] = tHand;
+  else if (wasFist && tHand - fistSince[handIdx] > 200) fist = false;
+  fistStates[handIdx] = fist;
+
+  // ② OK：拇指食指尖贴拢 + 中无小三指伸出 + 食指未蜷回手腕
+  const okStrict = !fist && pinchRatio < 0.42 && exts[1] > 0.66 && exts[2] > 0.66 && exts[3] > 0.62 && wristRatios[0] > 1.12;
+  const okLoose = !fist && pinchRatio < 0.56 && exts[1] > 0.56 && exts[2] > 0.56 && exts[3] > 0.52 && wristRatios[0] > 1.1;
   const wasOk = okStates[handIdx];
-  const okStrict = okCircle;
-  const okLoose = pinchRatio < 0.68 && exts[1] > 0.44 && exts[2] > 0.44 && exts[3] > 0.44;
   let ok = wasOk ? okLoose : okStrict;
   if (okStrict) okSince[handIdx] = tHand;
   else if (wasOk && tHand - okSince[handIdx] > HYST_HOLD_MS) ok = false;
+  okStates[handIdx] = ok;
 
-  // 指向（伸食指）：食指指尖明显比其余三指伸得更远，且食指关节够直。
-  //   这样即使手掌侧转/其余三指自然半弯，也能稳定识别，不再被误判为「旋掌」。
-  //   带迟滞防抖：进入严格、保持宽松。
+  // ③ 手指比心 🫰：拇指食指尖靠近交叉（pr<0.62 掌长）+ 食指抬起（rW>1.28）+ 中无小收拢（rW均值<1.4）
+  const midRingAvgR = (wristRatios[1] + wristRatios[2]) / 2;
+  const heartStrict = !fist && !ok && pinchRatio < 0.62 && wristRatios[0] > 1.28 && midRingAvgR < 1.42 && wristRatios[2] < 1.38;
+  const heartLoose = !fist && !ok && pinchRatio < 0.74 && wristRatios[0] > 1.22 && midRingAvgR < 1.55;
+  const wasHeart = heartStates[handIdx];
+  let heart = wasHeart ? heartLoose : heartStrict;
+  if (heartStrict) heartSince[handIdx] = tHand;
+  else if (wasHeart && tHand - heartSince[handIdx] > 320) heart = false;
+  heartStates[handIdx] = heart;
+
+  // ④ 伸食指：食指充分伸直（rW>1.45 & str 高）且明显比其余三指伸出，且拇指未贴近食指尖（排除比心）
+  const pointOk = !fist && !ok && !heart && indexBend > 138 && wristRatios[0] > 1.45 && indexReach > 1.26 && pinchRatio > 0.66;
+  const pointKeep = !fist && !ok && !heart && indexBend > 126 && wristRatios[0] > 1.38 && indexReach > 1.16 && pinchRatio > 0.6;
   const wasPoint = pointStates[handIdx];
-  const pointOk = indexBend > 145 && indexReach > 1.22 && idx > othersMax + 0.06;
-  const pointKeep = indexBend > 132 && indexReach > 1.14 && idx > othersMax + 0.02;
   let point = wasPoint ? pointKeep : pointOk;
   if (pointOk) pointSince[handIdx] = tHand;
   else if (wasPoint && tHand - pointSince[handIdx] > HYST_HOLD_MS) point = false;
   pointStates[handIdx] = point;
 
-  // 单手手指比心 🤏：拇指尖与食指尖靠近交叉、食指抬起成弧（exts[0] 中等）、中无小三指收拢。
-  // 握拳时食指也紧贴掌心（exts[0] 极低），用这一条把「拇指搭在拳上」与真正手指比心分开。
-  const wasHeart = heartStates[handIdx];
-  const heartStrict = pinchRatio < 0.44 && exts[0] > 0.34 && indexBend < 152
-    && exts[1] < 0.45 && exts[2] < 0.46 && exts[3] < 0.48;
-  const heartLoose = pinchRatio < 0.56 && exts[0] > 0.28 && indexBend < 160 && othersAvg < 0.48;
-  let heart = wasHeart ? heartLoose : heartStrict;
-  if (heartStrict) heartSince[handIdx] = tHand;
-  else if (wasHeart && tHand - heartSince[handIdx] > HYST_HOLD_MS) heart = false;
+  // ⑤ 捏合：拇指食指尖贴近（非握拳非OK非比心）
+  const pinchStrict = !fist && !ok && !heart && pinchRatio < 0.36;
+  const wasPinch = pinchStates[handIdx];
+  let pinch = wasPinch ? (pinchRatio < 0.5 && !fist && !ok && !heart) : pinchStrict;
+  if (pinchStrict) pinchSince[handIdx] = tHand;
+  else if (wasPinch && tHand - pinchSince[handIdx] > HYST_HOLD_MS) pinch = false;
+  pinchStates[handIdx] = pinch;
 
-  // 互斥：比心 > OK > 指向/捏合，避免一个手势同时触发多种效果。
+  if (fist) { ok = false; point = false; pinch = false; heart = false; }
   if (heart) { ok = false; point = false; pinch = false; }
   if (ok) { point = false; pinch = false; heart = false; }
   okStates[handIdx] = ok;
@@ -598,22 +600,17 @@ function classifyHand(lm, handIdx) {
 
   const cx = (lm[0].x + lm[5].x + lm[9].x + lm[13].x + lm[17].x) / 5;
   const cy = (lm[0].y + lm[5].y + lm[9].y + lm[13].y + lm[17].y) / 5;
-
-  // 手掌朝向角：融合「掌宽横轴(5→17)」与「掌长主轴(0→9)」，
-  // 单用横轴在手腕翻转时角度变化不连续，融合后两个方向都稳定对称。
-  const ax = lm[17].x - lm[5].x, ay = lm[17].y - lm[5].y;      // 横轴
-  const bx = lm[9].x - lm[0].x, by = lm[9].y - lm[0].y;        // 主轴
-  // 主轴绕横轴的关系：取主轴相对横轴旋转 90° 的朝向，取二者均值
+  const ax = lm[17].x - lm[5].x, ay = lm[17].y - lm[5].y;
+  const bx = lm[9].x - lm[0].x, by = lm[9].y - lm[0].y;
   const angleH = Math.atan2(ay, ax);
   const angleL = Math.atan2(by, bx) - Math.PI / 2;
-  // 处理角度环绕后求均值
   let diff = angleL - angleH;
   while (diff > Math.PI) diff -= Math.PI * 2;
   while (diff < -Math.PI) diff += Math.PI * 2;
   const palmAngle = angleH + diff * 0.5;
 
   return {
-    openness, pinch, point, ok, heart, indexBend, indexReach, palmAngle, exts, thumbOpen, pinchRatio,
+    openness, pinch, point, ok, heart, fist, indexBend, indexReach, palmAngle, exts, thumbOpen, pinchRatio,
     palm: { x: cx, y: cy },
     pinchPoint: { x: (lm[4].x + lm[8].x) / 2, y: (lm[4].y + lm[8].y) / 2 },
     index: { x: lm[8].x, y: lm[8].y },
@@ -632,6 +629,7 @@ function updateGesture(results) {
     smoothScale += (1 - smoothScale) * 0.15;
     smoothSpin += (0 - smoothSpin) * 0.2;
     gesture.openness = smoothOpenness;
+    gesture.fist = false;
     gesture.pinch = false;
     gesture.point = false;
     gesture.scale = smoothScale;
@@ -645,6 +643,7 @@ function updateGesture(results) {
     lastPalmAngle = null;
     pointStates[0] = pointStates[1] = false;
     pinchStates[0] = pinchStates[1] = false;
+    fistStates[0] = fistStates[1] = false;
     okStates[0] = okStates[1] = false;
     heartStates[0] = heartStates[1] = false;
     heartSince[0] = heartSince[1] = 0;
@@ -658,11 +657,13 @@ function updateGesture(results) {
   }
 
   const hs = list.map((lm, i) => classifyHand(lm, i));
-  for (let i = hs.length; i < 2; i++) { pinchStates[i] = false; pointStates[i] = false; okStates[i] = false; heartStates[i] = false; }
+  for (let i = hs.length; i < 2; i++) { pinchStates[i] = false; pointStates[i] = false; okStates[i] = false; heartStates[i] = false; fistStates[i] = false; }
 
-  // 平滑张合度与缩放，消除识别抖动
-  const rawOpenness = hs.reduce((s, h) => s + h.openness, 0) / hs.length;
-  smoothOpenness += (rawOpenness - smoothOpenness) * 0.32;
+  // 平滑张合度与缩放，消除识别抖动；握拳时快速收拢到聚树区间，张开时顺畅绽放
+  const fistNow = hs.some(h => h.fist);
+  gesture.fist = fistNow;
+  const rawOpenness = fistNow ? Math.min(0.06, hs.reduce((s, h) => s + h.openness, 0) / hs.length) : hs.reduce((s, h) => s + h.openness, 0) / hs.length;
+  smoothOpenness += (rawOpenness - smoothOpenness) * (fistNow ? 0.55 : 0.34);
   gesture.openness = smoothOpenness;
   const okNow = hs.some(h => h.ok);
   // 双手比心 🫶：两拇指尖相碰、两食指尖相碰、两腕分开（在上围出爱心轮廓）
@@ -812,7 +813,7 @@ function updateGesture(results) {
     : gesture.point ? "point"
     : gesture.pinch ? "pinch"
     : gesture.spinActive ? "spin"
-    : gesture.openness < 0.32 ? "fist"
+    : (gesture.fist || gesture.openness < 0.26) ? "fist"
     : "open";
 
   if (debugOn) {
@@ -1004,11 +1005,23 @@ function drawTrail() {
 /* ============================================================
    五、UI 状态更新
    ============================================================ */
+const trackingLabelEl = document.getElementById("tracking-label");
 function updateHUD() {
   if (stream && !handLandmarker) {
     els.gestureTitle.textContent = "摄像头已开 · 手势准备中";
     els.gestureSub.textContent = modelProgressText || "正在准备手势引擎，镜头画面已正常";
+    if (trackingLabelEl) trackingLabelEl.textContent = modelFailed ? "点右上「手势」重试" : ("准备中·" + (modelProgressText || "加载…"));
+    if (els.handCount) els.handCount.textContent = "--";
+    els.cameraPanel.classList.remove("is-tracking");
+    if (els.videoPlaceholder) els.videoPlaceholder.style.opacity = "0";
     return;
+  }
+  if (trackingLabelEl) {
+    if (!gesture.handPresent) trackingLabelEl.textContent = "伸手进镜头试试";
+    else {
+      const map = { fist: "已识别·握拳", open: "已识别·张开", ok: "已识别·OK", heart: "已识别·比心", point: "已识别·指尖", pinch: "已识别·捏合", spin: "已识别·旋掌", idle: "已识别·跟手" };
+      trackingLabelEl.textContent = map[gesture.mode] || "已识别·跟手";
+    }
   }
   const label = {
     idle: ["等待手势", "张开手掌，让树在光里舒展", 0.15],
@@ -1392,9 +1405,11 @@ function enterExperience(withCamera) {
   // 进入圣诞树后后台静默备好手势模型（不弹摄像头权限、不打扰看树），让她之后点「手势」秒开
   if (!__modelPreloadTimer) {
     __modelPreloadTimer = setTimeout(() => {
-      // 只悄悄缓存模型字节（走加速 CDN 约 1~3 秒），不提前初始化 WASM 或抢 GPU，点摄像头时秒就绪
-      if (!cachedModelBytes) getModelBytes().catch(() => {});
-    }, 3500);
+      // 进树后后台提前把 CDN 模型与 WASM 引擎完整备好（不申请摄像头权限、不弹窗），她再开摄像头时一抬手就能玩
+      if (!modelOk && !stream) ensureModel().then(ok => {
+        if (ok && !stream && trackingLabelEl) trackingLabelEl.textContent = "手势引擎已就绪";
+      }).catch(() => {});
+    }, 1200);
   }
 }
 
@@ -1608,6 +1623,8 @@ function startLoop() {
         if (els.gestureTitle) els.gestureTitle.textContent = "摄像头已开 · 手势准备中";
         if (els.gestureSub) els.gestureSub.textContent = modelProgressText || "正在准备手势引擎，镜头画面已正常";
         if (els.gestureMeter) els.gestureMeter.style.transform = "scaleX(0.5)";
+        if (trackingLabelEl) trackingLabelEl.textContent = modelFailed ? "点右上「手势」重试" : ("准备中·" + (modelProgressText || "加载…"));
+        if (els.handCount) els.handCount.textContent = "--";
       }
       return;
     }
