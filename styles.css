@@ -3388,3 +3388,195 @@ textarea:focus {
   background-clip: text;
   color: transparent;
 }
+
+
+/* ==================== 音乐开关 & 弹字/情书特效 ==================== */
+#music-toggle svg { transition: transform 300ms ease, opacity 300ms ease, color 300ms ease; }
+#music-toggle.is-playing svg { color: #ffb8d4; filter: drop-shadow(0 0 8px rgba(255,140,190,0.55)); }
+#music-toggle.is-playing { border-color: rgba(255,170,205,0.35); }
+#music-toggle.is-muted svg { opacity: 0.45; }
+#music-toggle.is-muted { position: relative; }
+
+#love-fx-canvas {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  pointer-events: none !important;
+  z-index: 130 !important;
+}
+#experience.is-cinema ~ #love-fx-canvas { opacity: 1; }
+
+/* 情书弹窗 */
+.love-letter-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 115;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 14px;
+  background: radial-gradient(ellipse at 50% 42%, rgba(78, 24, 56, 0.26), rgba(8, 4, 14, 0.64));
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 560ms ease, visibility 560ms ease;
+}
+.love-letter-modal.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+.love-letter-card {
+  position: relative;
+  width: min(600px, 90vw);
+  max-height: min(84vh, 800px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 30px 36px 24px;
+  border-radius: 28px;
+  background:
+    radial-gradient(circle at 18% 0%, rgba(255, 128, 182, 0.20), transparent 55%),
+    linear-gradient(160deg, rgba(62, 22, 50, 0.90) 0%, rgba(30, 12, 34, 0.93) 60%, rgba(44, 16, 42, 0.92) 100%);
+  border: 1px solid rgba(255, 170, 208, 0.46);
+  box-shadow:
+    0 28px 90px rgba(0, 0, 0, 0.58),
+    0 0 80px rgba(255, 96, 164, 0.26),
+    inset 0 1px 0 rgba(255, 226, 240, 0.28),
+    inset 0 0 46px rgba(255, 130, 185, 0.09);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  text-align: center;
+  transform: translateY(28px) scale(0.9);
+  opacity: 0;
+  transition: transform 760ms cubic-bezier(0.16, 1.1, 0.3, 1), opacity 520ms ease;
+}
+.love-letter-modal.is-open .love-letter-card {
+  transform: translateY(0) scale(1);
+  opacity: 1;
+}
+.love-letter-card::-webkit-scrollbar { display: none; }
+.love-letter-aura {
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 32px rgba(255, 150, 195, 0.12);
+}
+.love-letter-close {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 175, 210, 0.32);
+  background: rgba(255, 150, 190, 0.10);
+  color: #ffc4dc;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 200ms ease, transform 200ms ease;
+}
+.love-letter-close:hover { background: rgba(255, 150, 190, 0.22); transform: rotate(90deg); }
+.love-letter-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  letter-spacing: 0.24em;
+  color: rgba(255, 198, 222, 0.85);
+  margin-bottom: 12px;
+}
+.love-letter-badge i {
+  font-style: normal;
+  color: #ff7fb3;
+  font-size: 11px;
+  letter-spacing: 0;
+  animation: llHeartBeat 1.4s ease-in-out infinite;
+}
+.love-letter-title {
+  margin: 0;
+  font-family: var(--serif-zh, "Songti SC", "STSong", serif);
+  font-size: clamp(21px, 3vw, 28px);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: #ffd9e9;
+  text-shadow: 0 0 26px rgba(255, 112, 175, 0.55);
+}
+.love-letter-rule {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 14px auto 20px;
+}
+.love-letter-rule span {
+  width: 72px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 152, 198, 0.7));
+}
+.love-letter-rule span:last-child { transform: scaleX(-1); }
+.love-letter-rule b { color: #ff86b7; font-size: 11px; }
+.love-letter-body { text-align: left; }
+.love-letter-body p {
+  margin: 0 0 13px;
+  color: #ffb8d4;
+  font-size: clamp(15px, 2.1vw, 17.5px);
+  line-height: 1.88;
+  letter-spacing: 0.03em;
+  font-weight: 400;
+  text-shadow: 0 2px 12px rgba(255, 90, 150, 0.14);
+  opacity: 0;
+  transform: translateY(14px);
+}
+.love-letter-body p.ll-promise {
+  color: #ff95c2;
+  font-weight: 600;
+  text-shadow: 0 0 18px rgba(255, 110, 170, 0.35);
+  margin-bottom: 14px;
+}
+.love-letter-modal.is-open .love-letter-body p {
+  animation: llLineIn 760ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.love-letter-modal.is-open .love-letter-body p:nth-child(1) { animation-delay: 0.22s; }
+.love-letter-modal.is-open .love-letter-body p:nth-child(2) { animation-delay: 0.38s; }
+.love-letter-modal.is-open .love-letter-body p:nth-child(3) { animation-delay: 0.54s; }
+.love-letter-modal.is-open .love-letter-body p:nth-child(4) { animation-delay: 0.72s; }
+.love-letter-sign {
+  text-align: right;
+  color: #ffcfe2;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  opacity: 0;
+}
+.love-letter-modal.is-open .love-letter-sign {
+  animation: llLineIn 800ms ease 1.05s forwards;
+}
+.love-letter-hint {
+  margin-top: 16px;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: rgba(255, 190, 215, 0.5);
+}
+@keyframes llLineIn {
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes llHeartBeat {
+  0%, 100% { transform: scale(1); }
+  25% { transform: scale(1.3); }
+  45% { transform: scale(1); }
+  60% { transform: scale(1.18); }
+}
+@media (max-width: 720px) {
+  .love-letter-card { padding: 24px 20px 20px; border-radius: 24px; max-height: 80vh; }
+  .love-letter-body p { font-size: 14.5px; line-height: 1.82; margin-bottom: 11px; letter-spacing: 0.01em; }
+  .love-letter-title { font-size: 20px; letter-spacing: 0.05em; }
+  .love-letter-badge { font-size: 10px; letter-spacing: 0.16em; }
+  .love-letter-sign { font-size: 13px; }
+}

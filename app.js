@@ -947,16 +947,10 @@ function showWishQuote(customQuote = null, keepTree = false) {
 }
 
 let lastOkPulse = 0;
-let lastHeartPulseUi = 0;
 function watchOkPulse() {
   if (gesture.okPulse !== lastOkPulse) {
     lastOkPulse = gesture.okPulse;
     showWishQuote();
-  }
-  if (gesture.heartPulse !== lastHeartPulseUi) {
-    lastHeartPulseUi = gesture.heartPulse;
-    const q = HEART_QUOTES[Math.floor(Math.random() * HEART_QUOTES.length)];
-    showWishQuote(q, true);
   }
 }
 // 不开摄像头时（如点小卡片触发爱心）也能弹出甜甜短句；函数按计数差幂等执行，不会重复触发
