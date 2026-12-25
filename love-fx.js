@@ -49,22 +49,44 @@ import { gesture } from "./store.js";
     }, 50);
   }
 
+  let bgmPlayPending = false;
+  let bgmFadingIn = false;
+
   function tryStartBgm() {
-    if (!musicOn) return;
-    const p = bgm.play();
+    if (!musicOn || bgmPlayPending) return;
+    // 已在播放且正在淡入或已达目标音量时，不重复 play、不重启淡入
+    if (!bgm.paused && bgmStarted && (bgmFadingIn || bgm.volume >= BGM_TARGET_VOL - 0.02)) {
+      return;
+    }
+    bgmPlayPending = true;
+    const wasFirst = !bgmStarted;
+    let p;
+    try { p = bgm.play(); } catch (e) { bgmPlayPending = false; return; }
     if (p && typeof p.then === "function") {
       p.then(() => {
+        bgmPlayPending = false;
         bgmStarted = true;
         updateMusicBtn();
-        fadeBgmTo(BGM_TARGET_VOL, 2200);
+        if (!musicOn) { bgm.pause(); return; }
+        if (!bgmFadingIn && (wasFirst || bgm.volume < BGM_TARGET_VOL - 0.03)) {
+          bgmFadingIn = true;
+          fadeBgmTo(BGM_TARGET_VOL, wasFirst ? 2000 : 900, () => { bgmFadingIn = false; });
+        }
       }).catch(() => {
-        // 浏览器若暂未放行，下次用户触摸屏幕时立即补播
+        bgmPlayPending = false;
       });
+    } else {
+      bgmPlayPending = false;
+      bgmStarted = true;
+      bgmFadingIn = true;
+      fadeBgmTo(BGM_TARGET_VOL, 1800, () => { bgmFadingIn = false; });
     }
   }
 
   function stopBgm() {
-    fadeBgmTo(0, 480, () => {
+    bgmFadingIn = false;
+    bgmPlayPending = false;
+    fadeBgmTo(0, 450, () => {
       if (!musicOn) bgm.pause();
     });
   }
@@ -110,8 +132,7 @@ import { gesture } from "./store.js";
       if (!AC) return null;
       try { sfxCtx = new AC(); } catch (e) { return null; }
     }
-    if (sfxCtx.state === "suspended") sfxCtx.resume().catch(() => {});
-    if (!sfxLoading) loadSfxBuffers();
+    if (sfxCtx && sfxCtx.state === "suspended") sfxCtx.resume().catch(() => {});
     return sfxCtx;
   }
 
@@ -125,9 +146,10 @@ import { gesture } from "./store.js";
   }
 
   function loadSfxBuffers() {
+    if (sfxLoading) return;
+    sfxLoading = true; // 先置位，防止任何重入
     const ctx = ensureSfxCtx();
     if (!ctx) return;
-    sfxLoading = true;
     Object.entries(SFX_URLS).forEach(([key, url]) => {
       fetch(url)
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
@@ -783,12 +805,11 @@ import { gesture } from "./store.js";
 
   // 首次触摸/点击：解锁动效音 + 在真实用户手势里启动《玻璃》循环播放
   document.addEventListener("pointerdown", (e) => {
-    ensureSfxCtx();
-    if (musicOn && (bgm.paused || !bgmStarted)) {
-      tryStartBgm();
-    }
     downX = e.clientX; downY = e.clientY; downT = performance.now();
     tracking = true;
+    try { ensureSfxCtx(); } catch (err) {}
+    try { loadSfxBuffers(); } catch (err) {}
+    try { if (musicOn && (bgm.paused || !bgmStarted)) tryStartBgm(); } catch (err) {}
   }, true);
 
   // 兜底：任何 click 完成进入体验后再确保歌曲在播（如键盘触发）
@@ -807,10 +828,12 @@ import { gesture } from "./store.js";
     if (!isEntered()) return;
     if (letterModal && letterModal.classList.contains("is-open")) return;
     if (isViewerOpen()) return;
+    const memPanel = $("memory-panel");
+    if (memPanel && memPanel.classList.contains("is-open")) return;
 
     const target = e.target;
     if (target && typeof target.closest === "function") {
-      if (target.closest("button, a, input, textarea, select, label, #blessing-card, .topbar, .top-actions, .gesture-pill, #dedication, #gesture-dock, .panel, .photo-viewer, .camera-panel, .intro, .love-letter-modal")) {
+      if (target.closest("button, a, input, textarea, select, label, #blessing-card, .topbar, .top-actions, .gesture-pill, #dedication, #gesture-dock, .memory-panel, #memory-panel, .panel-scrim, .photo-viewer, .camera-panel, #intro, .love-letter-modal, .dedication-editor")) {
         return;
       }
     }
