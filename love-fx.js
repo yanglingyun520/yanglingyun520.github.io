@@ -619,7 +619,8 @@ import { gesture } from "./store.js";
       }
 
       // 大爱心内部的柔和发光心形底光
-      const innerAlpha = s.age < 1.15 ? (s.age / 1.15) * 0.22 : 0.22 + 0.18 * (hb - 1) / 0.22;
+      const rawAlpha = s.age < 1.15 ? (s.age / 1.15) * 0.22 : 0.22 + 0.18 * (hb - 1) / 0.22;
+      const innerAlpha = Number.isFinite(rawAlpha) ? Math.max(0.01, Math.min(0.6, rawAlpha)) : 0.2;
       ctx.save();
       traceHeartPath(ctx, s.cx, s.cy, s.S * 15.2 * hb, 0);
       const ig = ctx.createRadialGradient(s.cx, s.cy, s.S * 2, s.cx, s.cy, s.S * 15);
@@ -744,25 +745,27 @@ import { gesture } from "./store.js";
 
     ctx.clearRect(0, 0, W, H);
 
-    updateShow(dt);
+    try {
+      updateShow(dt);
 
-    for (let i = texts.length - 1; i >= 0; i--) {
-      if (!drawTextGroup(texts[i], dt)) texts.splice(i, 1);
-    }
-
-    for (let i = particles.length - 1; i >= 0; i--) {
-      const p = particles[i];
-      const alive = p.free ? drawFreePart(p, dt) : drawFreePart(p, dt);
-      if (!alive) particles.splice(i, 1);
-    }
-    // 已绽放的自由粒子存放在 activeShow.freeParts，也一起更新绘制
-    if (activeShow && activeShow.exploded && activeShow.freeParts.length) {
-      for (let i = activeShow.freeParts.length - 1; i >= 0; i--) {
-        if (!drawFreePart(activeShow.freeParts[i], dt)) activeShow.freeParts.splice(i, 1);
+      for (let i = texts.length - 1; i >= 0; i--) {
+        if (!drawTextGroup(texts[i], dt)) texts.splice(i, 1);
       }
-    }
 
-    updateRings(dt);
+      for (let i = particles.length - 1; i >= 0; i--) {
+        if (!drawFreePart(particles[i], dt)) particles.splice(i, 1);
+      }
+      // 已绽放的自由粒子存放在 activeShow.freeParts，也一起更新绘制
+      if (activeShow && activeShow.exploded && activeShow.freeParts.length) {
+        for (let i = activeShow.freeParts.length - 1; i >= 0; i--) {
+          if (!drawFreePart(activeShow.freeParts[i], dt)) activeShow.freeParts.splice(i, 1);
+        }
+      }
+
+      updateRings(dt);
+    } catch (err) {
+      try { ctx.restore(); } catch (e) {}
+    }
 
     const showBusy = activeShow && (activeShow.age < 7.0 || activeShow.freeParts.length > 0);
     const rainAlive = particles.some((p) => p.age < p.life - 0.01);
