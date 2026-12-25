@@ -228,8 +228,7 @@
 
   function spawnTapHeartAccent(x, y, r, pal) {
     const now = performance.now();
-    // 指尖细涟漪（小巧、淡、快速散开）
-    rings.push({ x, y: y + 6, bornAt: now, life: 0.46, r0: 6, rMax: r * 1.85, color: "rgba(255,178,214," });
+    // 不加线框圆圈，保持小爱心纯粹干净（只配极细星芒与两颗迷你碎心）
     // 5 颗极细四角星芒从爱心外圈闪出（绝不挡树、绝不喧宾夺主）
     const sCols = ["#fff8fc", "#ffe5a8", "#ffd3e8"];
     for (let i = 0; i < 5; i++) {
