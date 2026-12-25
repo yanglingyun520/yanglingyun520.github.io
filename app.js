@@ -468,13 +468,14 @@ async function loadHandModel() {
       const vision = await withTimeout(FilesetResolver.forVisionTasks(base), 18000, "wasm_resolve");
       try {
         modelProgressText = "手势启动中…";
-        handLandmarker = await createHlWithTimeout(vision, bytes, "GPU", 20000);
-      } catch (eg) {
+        // CPU 推理优先：在独立 CPU 路径计算，不与 Three.js 圣诞树抢同一个 GPU 渲染队列
+        handLandmarker = await createHlWithTimeout(vision, bytes, "CPU", 20000);
+      } catch (ec) {
         if (!handLandmarker) {
-          console.warn("GPU 引擎初始化失败/超时，回退 CPU", eg && eg.message);
+          console.warn("CPU 引擎初始化失败/超时，回退 GPU", ec && ec.message);
           modelProgressText = "兼容模式启动…";
-          const visionCpu = await withTimeout(FilesetResolver.forVisionTasks(base), 18000, "wasm_resolve_cpu");
-          handLandmarker = await createHlWithTimeout(visionCpu, bytes, "CPU", 20000);
+          const visionGpu = await withTimeout(FilesetResolver.forVisionTasks(base), 18000, "wasm_resolve_gpu");
+          handLandmarker = await createHlWithTimeout(visionGpu, bytes, "GPU", 20000);
         }
       }
       if (handLandmarker) {
@@ -502,7 +503,6 @@ async function loadHandModel() {
     const urls = [
       base + "/hand_landmarker.task",
       base + "/vendor/mediapipe/wasm/vision_wasm_internal.wasm",
-      base + "/vendor/mediapipe/wasm/vision_wasm_nosimd_internal.wasm",
     ];
     urls.forEach((u) => {
       try {
@@ -1654,8 +1654,8 @@ function startLoop() {
       }
       return;
     }
-    // 自适应节流：保证每次推理后留出充足主线程时间给 3D 渲染（识别只占约 1/4 预算，频率约 6~10 次/秒）
-    const minInterval = Math.max(95, Math.min(210, lastInferCost * 2.6));
+    // 自适应占空比节流：每次推理后至少留出 3.5 倍推理时长的空窗给 3D 渲染，慢设备自动拉长间隔绝不塞满主线程
+    const minInterval = Math.max(105, Math.min(700, lastInferCost * 3.5));
     if (t - lastInferAt < minInterval) {
       // 手离开画面时低频清理一次轨迹，避免每帧全屏透明擦除
       if (gesture.palmPath.length === 0 && t - lastIdleClearAt > 150) {
