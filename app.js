@@ -2,7 +2,26 @@
 // app.js — MediaPipe 手势识别 + 全部 UI 交互
 // ============================================================
 import { bootScene, addPhoto, removePhoto, getScreenPhotos, highlightPhoto, pulsePhoto, setPortrait } from "./main.js";
-import { HandLandmarker, FilesetResolver } from "./vendor/mediapipe/vision_bundle.mjs";
+let HandLandmarker = null;
+let FilesetResolver = null;
+async function loadVisionBundle() {
+  if (HandLandmarker && FilesetResolver) return true;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const url = attempt === 0
+        ? "./vendor/mediapipe/vision_bundle.mjs"
+        : "./vendor/mediapipe/vision_bundle.mjs?retry=" + attempt + "_" + Date.now();
+      const mod = await import(url);
+      HandLandmarker = mod.HandLandmarker || null;
+      FilesetResolver = mod.FilesetResolver || null;
+      if (HandLandmarker && FilesetResolver) return true;
+    } catch (e) {
+      console.warn("vision_bundle 加载重试", attempt + 1, e && e.message ? e.message : e);
+      await new Promise(r => setTimeout(r, 700 * (attempt + 1)));
+    }
+  }
+  return false;
+}
 import { gesture, photos, bus } from "./store.js";
 import { recognize, applyTakeover, updateTrainer, initTrainer, showTrainer, resetRecognition, setPreviewMode, togglePreviewMode, config as learnConfig } from "./gesture-learn.js";
 
@@ -75,7 +94,9 @@ const els = {
 let handLandmarker = null;
 let modelPromise = null;
 function ensureModel() {
-  if (!modelPromise) modelPromise = loadHandModel();
+  if (!modelPromise || !modelOk) {
+    modelPromise = loadHandModel().finally(() => { if (!modelOk) modelPromise = null; });
+  }
   return modelPromise;
 }
 let modelOk = false;
@@ -319,6 +340,12 @@ function setStatus(text, kind = "") {
 
 async function loadHandModel() {
   setStatus("正在准备手势识别…");
+  const bundleOk = await loadVisionBundle();
+  if (!bundleOk) {
+    modelOk = false;
+    setStatus("手势组件加载失败 · 点右上角「手势」重试", "error");
+    return false;
+  }
   const opts = (delegate) => ({
     baseOptions: { modelAssetPath: "./hand_landmarker.task", delegate },
     numHands: 2,
@@ -1226,6 +1253,8 @@ function dismissWelcome() {
 if (els.welcomeClose) els.welcomeClose.addEventListener("click", dismissWelcome);
 
 let __giftEntered = false;
+let __modelPreloadTimer = null;
+let startingCamera = false;
 function enterExperience(withCamera) {
   // 点进去的第一时间（同步用户手势内）立刻播放《玻璃》
   try { if (window.__glassMusic) window.__glassMusic.playNow(); } catch (err) {}
@@ -1245,55 +1274,70 @@ function enterExperience(withCamera) {
     try { loadLocalPhotos(); } catch (e) { console.warn("loadLocalPhotos", e); }
   }, 220);
   showWelcomeOnce();
+  // 进入圣诞树后后台静默备好手势模型（不弹摄像头权限、不打扰看树），让她之后点「手势」秒开
+  if (!__modelPreloadTimer) {
+    __modelPreloadTimer = setTimeout(() => {
+      if (!modelOk && !stream) ensureModel().catch(() => {});
+    }, 3200);
+  }
 }
 
 async function startCamera() {
-  if (stream) {
-    enterExperience(true);
-    startLoop();
-    showToast("摄像头已经开着啦 · 伸手到镜头前试试 ✦", 2800);
+  if (startingCamera) {
+    showToast("摄像头正在准备中，马上就好…", 2600);
     return;
   }
-  // 先立刻进入圣诞树并播放《玻璃》，模型在后台加载，绝不让她在封面干等十几秒
-  try { if (window.__glassMusic) window.__glassMusic.playNow(); } catch (e) {}
-  if (!__giftEntered) { enterExperience(false); dismissWelcome(); }
-
-  const setDemoBtn = (t) => { if (els.startDemo) els.startDemo.textContent = t; };
-  // 模型未就绪时先等待，而不是静默无响应
-  if (!handLandmarker) {
-    setDemoBtn("手势模型加载中…");
-    setStatus("手势模型加载中，请稍候…");
-    if (els.loadStatus) els.loadStatus.style.display = "";
-    const ok = await ensureModel();
-    if (!ok || !handLandmarker) {
-      setDemoBtn("开启摄像头 · 玩手势");
-      showToast("手势模型没加载好，稍后再点右上角「手势」重试", 4200);
-      if (!__giftEntered) enterExperience(false);
+  startingCamera = true;
+  try {
+    if (stream) {
+      enterExperience(true);
+      startLoop();
+      showToast("摄像头已经开着啦 · 伸手到镜头前试试 ✦", 2800);
       return;
     }
+    // 先立刻进入圣诞树并播放《玻璃》，模型在后台加载，绝不让她在封面干等十几秒
+    try { if (window.__glassMusic) window.__glassMusic.playNow(); } catch (e) {}
+    if (!__giftEntered) { enterExperience(false); dismissWelcome(); }
+  
+    const setDemoBtn = (t) => { if (els.startDemo) els.startDemo.textContent = t; };
+    // 模型未就绪时先等待，而不是静默无响应
+    if (!handLandmarker) {
+      setDemoBtn("手势模型加载中…");
+      setStatus("手势模型加载中，请稍候…");
+      if (els.loadStatus) els.loadStatus.style.display = "";
+      const ok = await ensureModel();
+      if (!ok || !handLandmarker) {
+        setDemoBtn("开启摄像头 · 玩手势");
+        showToast("手势模型没加载好，稍后再点右上角「手势」重试", 4200);
+        if (!__giftEntered) enterExperience(false);
+        return;
+      }
+    }
+  
+    setDemoBtn("正在开启摄像头…");
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      els.webcam.srcObject = stream;
+      await els.webcam.play();
+      els.overlay.width = els.webcam.videoWidth || 1280;
+      els.overlay.height = els.webcam.videoHeight || 720;
+      els.webcam.classList.add("is-playing");
+      lastVideoTime = -1;
+      enterExperience(true);
+      startLoop();
+      showToast("摄像头开啦 · 握拳聚合 / 张开散开 / OK许愿 / 比心试试 ✦", 4200);
+    } catch (e) {
+      console.error(e);
+      showToast("摄像头没开成（检查权限或换个浏览器试试），可以先看树和情书", 4200);
+      if (!__giftEntered) enterExperience(false);
+    }
+    setDemoBtn("开启摄像头 · 玩手势");
+  } finally {
+    startingCamera = false;
   }
-
-  setDemoBtn("正在开启摄像头…");
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
-      audio: false,
-    });
-    els.webcam.srcObject = stream;
-    await els.webcam.play();
-    els.overlay.width = els.webcam.videoWidth || 1280;
-    els.overlay.height = els.webcam.videoHeight || 720;
-    els.webcam.classList.add("is-playing");
-    lastVideoTime = -1;
-    enterExperience(true);
-    startLoop();
-    showToast("摄像头开啦 · 握拳聚合 / 张开散开 / OK许愿 / 比心试试 ✦", 4200);
-  } catch (e) {
-    console.error(e);
-    showToast("摄像头没开成（检查权限或换个浏览器试试），可以先看树和情书", 4200);
-    if (!__giftEntered) enterExperience(false);
-  }
-  setDemoBtn("开启摄像头 · 玩手势");
 }
 
 // 主按钮：手动点一下直接秒进圣诞树（不开摄像头、不下载模型、绝不卡）
