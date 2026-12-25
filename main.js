@@ -643,8 +643,9 @@ function updatePortrait(time) {
 function applyInitialCamera() {
   const aspect = window.innerWidth / window.innerHeight;
   if (aspect < 1) {
-    camera.position.set(0, 1.8, 24);
-    controls.target.set(0, 1.2, 0);
+    // 手机竖屏稍微拉远并下移视线目标，让整棵树与人像上移，底部留出不挡树的祝福卡空间
+    camera.position.set(0, 1.6, 27.5);
+    controls.target.set(0, 0.4, 0);
   } else {
     camera.position.set(0, 1.6, 20.5);
     controls.target.set(0, 0.8, 0);
@@ -695,6 +696,7 @@ function animate() {
   if (!gesture.handPresent) target = 0;
   if (gesture.pinch) target = Math.max(target, 0.9);   // 捏合：保持散开
   if (gesture.ok) target = 1;                          // OK：粒子彻底四散
+  if (gesture.heart) target = 0.18;                    // 比心：树保持挺秀，爱心环绕上升
   spreadCur += (target - spreadCur) * (1 - Math.exp(-dt * 4.2));
 
   // 整体淡出：OK 文案展示期间粒子几乎隐去，让文案成为绝对主角
@@ -708,7 +710,7 @@ function animate() {
 
   // 旋转：基础缓慢旋转 + 手掌顺逆时针控制；OK 四散时轻微加速，营造绽放感
   spinCur += (gesture.spin - spinCur) * (1 - Math.exp(-dt * 6));
-  const spinBoost = gesture.ok ? 0.5 : 0;
+  const spinBoost = gesture.ok ? 0.5 : (gesture.heart ? 0.22 : 0);
   treeRoot.rotation.y += dt * (0.06 + spreadCur * 0.12 + spinCur + spinBoost);
   treeRoot.position.y = Math.sin(time * 0.7) * 0.1;
 
@@ -725,15 +727,129 @@ function animate() {
 
   // 心形呼吸（跟随整体淡出）
   const pulse = 0.85 + 0.15 * Math.sin(time * 2.1);
-  heartLight.intensity = (2.8 + pulse * 1.2) * fadeCur;
-  heartGlow.material.opacity = (0.6 + pulse * 0.3) * fadeCur;
-  heartGlow.scale.setScalar(3.0 + pulse * 0.5);
+  const hb = heartBoostNow * 0.55;
+  heartLight.intensity = (2.8 + pulse * 1.2 + hb * 3.2) * fadeCur;
+  heartGlow.material.opacity = Math.min(1, (0.6 + pulse * 0.3 + hb * 0.35)) * fadeCur;
+  heartGlow.scale.setScalar(3.0 + pulse * 0.5 + hb * 1.4);
   heartGroup.rotation.z = Math.sin(time * 0.5) * 0.06;
 
+  updateHeartBurst(time, dt);
   updatePhotos(time, fadeCur);
   updatePortrait(time);
   controls.update();
   renderer.render(scene, camera);
+}
+
+/* ============================================================
+   五·五、比心 —— 满树粉金爱心飘升
+   ============================================================ */
+let heartBurstGroup = null;
+const burstSprites = [];
+let lastHeartPulseSeen = 0;
+let heartBoost = 0;
+let heartBoostNow = 0;
+
+function makeHeartTexture() {
+  const c = document.createElement("canvas");
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext("2d");
+  ctx.save();
+  ctx.translate(64, 62);
+  ctx.shadowColor = "rgba(255, 115, 165, 0.95)";
+  ctx.shadowBlur = 22;
+  const grad = ctx.createRadialGradient(0, -6, 4, 0, 4, 48);
+  grad.addColorStop(0, "#fff3f7");
+  grad.addColorStop(0.42, "#ff93b8");
+  grad.addColorStop(1, "#ff4d80");
+  ctx.fillStyle = grad;
+  const s = 0.86;
+  ctx.beginPath();
+  ctx.moveTo(0, 36 * s);
+  ctx.bezierCurveTo(-46 * s, 8 * s, -42 * s, -32 * s, -21 * s, -32 * s);
+  ctx.bezierCurveTo(-9 * s, -32 * s, -2 * s, -23 * s, 0, -17 * s);
+  ctx.bezierCurveTo(2 * s, -23 * s, 9 * s, -32 * s, 21 * s, -32 * s);
+  ctx.bezierCurveTo(42 * s, -32 * s, 46 * s, 8 * s, 0, 36 * s);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fill();
+  ctx.restore();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function buildHeartBurst() {
+  if (heartBurstGroup) return;
+  heartBurstGroup = new THREE.Group();
+  scene.add(heartBurstGroup);
+  const tex = makeHeartTexture();
+  const palette = [0xff8fb8, 0xffc4dc, 0xff6b95, 0xffd7a8, 0xffa3c6];
+  for (let i = 0; i < 84; i++) {
+    const mat = new THREE.SpriteMaterial({
+      map: tex, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+      color: palette[i % palette.length],
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.visible = false;
+    sp.userData = { active: false, age: 0, life: 3.5, delay: 0, x0: 0, y0: 0, z0: 0, vx: 0, vy: 0, vz: 0, size: 0.6, phase: 0 };
+    heartBurstGroup.add(sp);
+    burstSprites.push(sp);
+  }
+}
+
+export function triggerHeartBurst() {
+  if (!heartBurstGroup) return;
+  heartBoost = 1.0;
+  for (const sp of burstSprites) {
+    const u = sp.userData;
+    const ang = Math.random() * Math.PI * 2;
+    const r = 1.0 + Math.random() * 5.2;
+    u.x0 = Math.cos(ang) * r;
+    u.z0 = Math.sin(ang) * r;
+    u.y0 = -5.2 + Math.random() * 7.5;
+    u.vx = Math.cos(ang) * (0.25 + Math.random() * 0.55);
+    u.vz = Math.sin(ang) * (0.25 + Math.random() * 0.55);
+    u.vy = 2.3 + Math.random() * 2.3;
+    u.life = 3.1 + Math.random() * 1.5;
+    u.delay = Math.random() * 1.15;
+    u.age = -u.delay;
+    u.phase = Math.random() * Math.PI * 2;
+    const hero = Math.random() < 0.18;
+    u.size = hero ? (1.05 + Math.random() * 0.45) : (0.34 + Math.random() * 0.42);
+    u.active = true;
+    sp.visible = false;
+    sp.position.set(u.x0, u.y0, u.z0);
+    sp.material.opacity = 0;
+  }
+}
+
+function updateHeartBurst(time, dt) {
+  heartBoost = Math.max(0, heartBoost - dt * 0.42);
+  heartBoostNow = heartBoost;
+  if (gesture.heartPulse !== lastHeartPulseSeen) {
+    lastHeartPulseSeen = gesture.heartPulse;
+    triggerHeartBurst();
+  }
+  for (const sp of burstSprites) {
+    const u = sp.userData;
+    if (!u.active) continue;
+    u.age += dt;
+    if (u.age < 0) { sp.visible = false; continue; }
+    const t = u.age / u.life;
+    if (t >= 1) { u.active = false; sp.visible = false; sp.material.opacity = 0; continue; }
+    const px = u.x0 + u.vx * u.age + Math.sin(time * 2.1 + u.phase) * 0.38;
+    const py = u.y0 + u.vy * u.age;
+    const pz = u.z0 + u.vz * u.age + Math.cos(time * 1.7 + u.phase) * 0.32;
+    sp.position.set(px, py, pz);
+    const fadeIn = Math.min(1, t / 0.14);
+    const fadeOut = Math.min(1, (1 - t) / 0.32);
+    sp.material.opacity = 0.92 * fadeIn * fadeOut;
+    const beat = 1 + 0.13 * Math.sin(u.age * 7.5 + u.phase);
+    const grow = 0.65 + 0.5 * Math.min(1, t * 2.5);
+    sp.scale.setScalar(u.size * grow * beat);
+    sp.visible = true;
+  }
 }
 
 /* ============================================================
@@ -777,6 +893,7 @@ export function bootScene() {
   buildTreeParticles();
   buildGroundRings();
   buildTopHeart();
+  buildHeartBurst();
 
   // 照片由 app.js 在启动时从 /api/photos 自动加载，这里不再塞默认示例图。
   // 若调用方已提前 addPhoto（如 localStorage 恢复），则正常创建其 3D 对象。

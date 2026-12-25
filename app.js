@@ -87,6 +87,7 @@ let trailCtx = els.trail.getContext("2d");
 const pinchStates = [false, false];
 const pointStates = [false, false];   // 指向迟滞状态，防止边界抖动
 const okStates = [false, false];      // OK 迟滞状态
+const heartStates = [false, false];   // 单手比心迟滞状态
 // 迟滞「宽松保持」的最长时长：超过就强制过期清零。
 // 根因：宽松保持条件让旧手势赖着不走，以前只有「手移出画面」的无手分支才清零，
 // 所以切换手势必须把手移出去。现在超时自动过期，切换无需再移手。
@@ -94,6 +95,7 @@ const HYST_HOLD_MS = 140;
 const pinchSince = [0, 0];
 const pointSince = [0, 0];
 const okSince = [0, 0];
+const heartSince = [0, 0];
 let viewerState = { open: false, id: null, anim: null, capAnim: null, closeAnim: null };
 let viewerAutoCloseTimer = null;
 
@@ -109,6 +111,9 @@ let lastPalmAngleTime = 0;
 let smoothSpin = 0;
 let okPrev = false;          // 上一帧 OK 状态，用于边沿触发
 let okCooldownUntil = 0;     // OK 触发冷却
+let heartPrev = false;         // 上一帧比心状态（边沿触发）
+let heartCooldownUntil = 0;    // 比心触发冷却
+let heartHoldUntil = 0;        // 比心短暂迟滞保持
 let currentLandmarks = [];  // 当前帧手部关键点，供全屏追踪可视化使用
 let leadHandIdx = 0;        // 主导手索引（做「9」手势检测用）
 let trackingVisible = true; // 全屏追踪可视化开关（V 键切换）
@@ -129,9 +134,13 @@ function resetGestureState() {
   pinchStates[0] = pinchStates[1] = false;
   pointStates[0] = pointStates[1] = false;
   okStates[0] = okStates[1] = false;
+  heartStates[0] = heartStates[1] = false;
   pinchSince[0] = pinchSince[1] = 0;
   pointSince[0] = pointSince[1] = 0;
   okSince[0] = okSince[1] = 0;
+  heartSince[0] = heartSince[1] = 0;
+  heartPrev = false;
+  heartHoldUntil = 0;
   okPrev = false;
   okCooldownUntil = 0;
   lastPalmAngle = null;
@@ -431,9 +440,21 @@ function classifyHand(lm, handIdx) {
   else if (wasPoint && tHand - pointSince[handIdx] > HYST_HOLD_MS) point = false;
   pointStates[handIdx] = point;
 
-  // 互斥：OK(心愿文案) 优先，抑制指向/捏合，避免一个手势同时触发多种效果。
-  if (ok) { point = false; pinch = false; }
+  // 单手手指比心 🤏：拇指尖与食指尖靠近交叉、食指抬起成弧（exts[0] 中等）、中无小三指收拢。
+  // 握拳时食指也紧贴掌心（exts[0] 极低），用这一条把「拇指搭在拳上」与真正手指比心分开。
+  const wasHeart = heartStates[handIdx];
+  const heartStrict = pinchRatio < 0.44 && exts[0] > 0.34 && indexBend < 152
+    && exts[1] < 0.45 && exts[2] < 0.46 && exts[3] < 0.48;
+  const heartLoose = pinchRatio < 0.56 && exts[0] > 0.28 && indexBend < 160 && othersAvg < 0.48;
+  let heart = wasHeart ? heartLoose : heartStrict;
+  if (heartStrict) heartSince[handIdx] = tHand;
+  else if (wasHeart && tHand - heartSince[handIdx] > HYST_HOLD_MS) heart = false;
+
+  // 互斥：比心 > OK > 指向/捏合，避免一个手势同时触发多种效果。
+  if (heart) { ok = false; point = false; pinch = false; }
+  if (ok) { point = false; pinch = false; heart = false; }
   okStates[handIdx] = ok;
+  heartStates[handIdx] = heart;
 
   const cx = (lm[0].x + lm[5].x + lm[9].x + lm[13].x + lm[17].x) / 5;
   const cy = (lm[0].y + lm[5].y + lm[9].y + lm[13].y + lm[17].y) / 5;
@@ -452,7 +473,7 @@ function classifyHand(lm, handIdx) {
   const palmAngle = angleH + diff * 0.5;
 
   return {
-    openness, pinch, point, ok, indexBend, indexReach, palmAngle, exts, thumbOpen, pinchRatio,
+    openness, pinch, point, ok, heart, indexBend, indexReach, palmAngle, exts, thumbOpen, pinchRatio,
     palm: { x: cx, y: cy },
     pinchPoint: { x: (lm[4].x + lm[8].x) / 2, y: (lm[4].y + lm[8].y) / 2 },
     index: { x: lm[8].x, y: lm[8].y },
@@ -477,11 +498,16 @@ function updateGesture(results) {
     gesture.spin = smoothSpin;
     gesture.spinActive = false;
     gesture.ok = false;
+    gesture.heart = false;
     okPrev = false;
+    heartPrev = false;
+    heartHoldUntil = 0;
     lastPalmAngle = null;
     pointStates[0] = pointStates[1] = false;
     pinchStates[0] = pinchStates[1] = false;
     okStates[0] = okStates[1] = false;
+    heartStates[0] = heartStates[1] = false;
+    heartSince[0] = heartSince[1] = 0;
     pointSince[0] = pointSince[1] = 0;
     pinchSince[0] = pinchSince[1] = 0;
     okSince[0] = okSince[1] = 0;
@@ -492,16 +518,44 @@ function updateGesture(results) {
   }
 
   const hs = list.map((lm, i) => classifyHand(lm, i));
-  for (let i = hs.length; i < 2; i++) { pinchStates[i] = false; pointStates[i] = false; okStates[i] = false; }
+  for (let i = hs.length; i < 2; i++) { pinchStates[i] = false; pointStates[i] = false; okStates[i] = false; heartStates[i] = false; }
 
   // 平滑张合度与缩放，消除识别抖动
   const rawOpenness = hs.reduce((s, h) => s + h.openness, 0) / hs.length;
   smoothOpenness += (rawOpenness - smoothOpenness) * 0.32;
   gesture.openness = smoothOpenness;
   const okNow = hs.some(h => h.ok);
-  gesture.pinch = hs.some(h => h.pinch) && !okNow;
-  gesture.point = hs.some(h => h.point) && !okNow;
-  gesture.ok = okNow;
+  // 双手比心 🫶：两拇指尖相碰、两食指尖相碰、两腕分开（在上围出爱心轮廓）
+  let twoHandHeart = false;
+  if (list.length >= 2) {
+    const A = list[0], B = list[1];
+    const sc = (Math.max(dist2(A[0], A[9]), 0.02) + Math.max(dist2(B[0], B[9]), 0.02)) / 2;
+    const thumbGap = dist2(A[4], B[4]) / sc;
+    const idxGap = dist2(A[8], B[8]) / sc;
+    const wristGap = dist2(A[0], B[0]) / sc;
+    const palmGap = dist2(hs[0].palm, hs[1].palm) / sc;
+    twoHandHeart = thumbGap < 0.62 && idxGap < 0.75 && wristGap > 0.75 && palmGap < 2.6;
+  }
+  const tHeartNow = now();
+  const oneHandHeart = hs.some(h => h.heart);
+  let heartNow = oneHandHeart || twoHandHeart || tHeartNow < heartHoldUntil;
+  if (oneHandHeart || twoHandHeart) heartHoldUntil = tHeartNow + 220;
+
+  // 比心脉冲：从无到有时触发一次满树爱心 + 甜甜情话（冷却 4.2s）
+  if (heartNow && !heartPrev && tHeartNow > heartCooldownUntil && !(learnConfig.takeover && !learnConfig.previewMode)) {
+    gesture.heartPulse++;
+    heartCooldownUntil = tHeartNow + 4200;
+  }
+  heartPrev = heartNow;
+
+  gesture.pinch = hs.some(h => h.pinch) && !okNow && !heartNow;
+  gesture.point = hs.some(h => h.point) && !okNow && !heartNow;
+  gesture.ok = okNow && !heartNow;
+  gesture.heart = heartNow;
+  if (heartNow) {
+    smoothOpenness += (0.22 - smoothOpenness) * 0.3;
+    gesture.openness = smoothOpenness;
+  }
 
   // OK 手势：从无到有时发一次脉冲（带冷却，避免持续触发）
   // 接管模式下交给 ML 层的边沿触发，这里跳过，避免同一手势触发两次文案
@@ -550,7 +604,7 @@ function updateGesture(results) {
   // 旋转与「食指主导」手势互斥：
   //   伸食指 / 捏合 / OK 时，掌心角度的变化不该被当成「旋掌」，
   //   避免「明明是伸食指却被识别成向右旋转」。
-  const indexLeading = gesture.point || gesture.pinch || gesture.ok;
+  const indexLeading = gesture.point || gesture.pinch || gesture.ok || gesture.heart;
   if (indexLeading) { smoothSpin = 0; spinActive = false; }
   if (!spinActive) smoothSpin *= 0.94;
   lastPalmAngle = pa;
@@ -578,6 +632,7 @@ function updateGesture(results) {
   } else {
     rawScale = 0.82 + 0.36 * gesture.openness;
   }
+  if (heartNow) rawScale = 1.0;   // 比心时双手靠近，不触发树缩小
   smoothScale += (rawScale - smoothScale) * 0.18;
   gesture.scale = smoothScale;
 
@@ -588,8 +643,9 @@ function updateGesture(results) {
   if (gesture.palmPath.length > 48) gesture.palmPath.shift();
   gesture.pathActive = gesture.palmPath.length > 3;
 
-  // 模式优先级：OK > 指向 > 捏合 > 旋转 > 握拳/张开
-  gesture.mode = gesture.ok ? "ok"
+  // 模式优先级：比心 > OK > 指向 > 捏合 > 旋转 > 握拳/张开
+  gesture.mode = gesture.heart ? "heart"
+    : gesture.ok ? "ok"
     : gesture.point ? "point"
     : gesture.pinch ? "pinch"
     : gesture.spinActive ? "spin"
@@ -600,9 +656,9 @@ function updateGesture(results) {
     const fmt = (h, i) => `手${i} 指[${h.exts.map(e => e.toFixed(2)).join(" ")}] ` +
       `弯${h.indexBend.toFixed(0)}° 伸距${(h.indexReach || 0).toFixed(2)} ` +
       `圈${h.pinchRatio.toFixed(2)} ` +
-      `${h.point ? "●指" : "○"}${h.pinch ? "捏" : ""}${h.ok ? "OK" : ""} 张${h.openness.toFixed(2)}`;
+      `${h.point ? "●指" : "○"}${h.pinch ? "捏" : ""}${h.ok ? "OK" : ""}${h.heart ? "♥心" : ""} 张${h.openness.toFixed(2)}`;
     const lines = hs.map(fmt);
-    lines.push(`→ 模式 ${gesture.mode}  指${gesture.point ? "✓" : "✗"} OK${gesture.ok ? "✓" : "✗"} 旋${gesture.spin.toFixed(2)}`);
+    lines.push(`→ 模式 ${gesture.mode}  指${gesture.point ? "✓" : "✗"} OK${gesture.ok ? "✓" : "✗"} 心${gesture.heart ? "✓" : "✗"} 旋${gesture.spin.toFixed(2)}`);
     lines.push(`OK: 中无小三指>0.52 + 拇指食指成圈`);
     lines.push(`指: 弯>145° 伸距>1.22`);
     renderDebug(lines.join("\n"));
@@ -791,6 +847,7 @@ function updateHUD() {
     spin: ["旋掌 · 转动", "顺 / 逆时针转动手掌，让树旋转", 0.7],
     point: ["指尖 · 牵引", "食指牵引星光，让光随笔尖流动", 1],
     ok: ["OK · 心愿", "星光四散，一句只给你的话", 1],
+    heart: ["比心 · 爱你", "收到小咩的爱心啦，满树都是喜欢你", 1],
   }[gesture.mode] || ["等待手势", "", 0.2];
 
   els.gestureTitle.textContent = label[0];
@@ -817,38 +874,40 @@ const VIEWER_SHOW_MS = 3000;   // 大图展示多久后自动关闭
    ============================================================ */
 // 小众、简洁、克制的高级短句（中文 + 一句英文落款）
 const WISHES = [
-  ["愿你所念，皆有回响", "may it echo back"],
-  ["山高水长，后会有期", "until we meet again"],
-  ["愿你被这世界温柔以待", "be gentle with you"],
-  ["所爱隔山海，山海皆可平", "love can move mountains"],
-  ["万物皆有裂痕，那是光照进来的地方", "the light gets in"],
-  ["且将新火试新茶，诗酒趁年华", "while we still can"],
-  ["愿你的孤独，都有星光作伴", "stars keep you company"],
-  ["慢慢来，好戏都在烟火里", "good things take time"],
-  ["你奔赴山海，我守着星光", "i keep the lights"],
-  ["人间值得，你也值得", "you are worth it too"],
-  ["愿风雪之后，皆是坦途", "smooth roads ahead"],
-  ["把日子过成诗，把心事酿成酒", "live it like a poem"],
-  ["星河滚烫，你是人间理想", "you are the ideal"],
-  ["愿你历尽千帆，归来仍是少年", "stay young at heart"],
-  ["所有相遇，都是久别重逢", "a long awaited reunion"],
-  ["心有猛虎，细嗅蔷薇", "in the quiet, strength"],
-  ["愿你手中有光，眼里有海", "light in hand, sea in eyes"],
-  ["岁月悠长，星光为伴", "spanned by starlight"],
-  ["若你决定灿烂，山无遮海无拦", "go, and be brilliant"],
-  ["此去经年，愿你平安喜乐", "peace be with you"],
+  ["小咩，圣诞快乐，我爱你", "merry christmas"],
+  ["想一直陪你不是情话，是实话", "always with you"],
+  ["以后的每个圣诞，都想和你一起过", "every christmas with you"],
+  ["和你在一起不是一阵子，是一辈子", "not a while, a lifetime"],
+  ["小狗不会说漂亮话，小狗只知道爱你", "puppy loves you"],
+  ["如果你愿意，我可以永远是你的圣诞老人", "your santa forever"],
+  ["其实我哪懂圣诞节，我只是想找个理由见你", "just want to see you"],
+  ["把麋鹿挂在圣诞树上，把你放在我心上", "keep you in my heart"],
+  ["世界上哪有圣诞老人，礼物都是来自爱你的人", "love makes gifts"],
+  ["这个圣诞没等到雪，但希望能等到你", "wishing for you"],
 ];
 
-function showWishQuote() {
+const HEART_QUOTES = [
+  ["小咩，我也爱你", "love you more"],
+  ["收到小咩的爱心啦", "got your heart"],
+  ["做你一辈子的小狗狗", "your puppy forever"],
+  ["好想现在就抱抱你", "wish I could hold you now"],
+  ["我爱你，不止今天", "love you every day"],
+  ["你比个心，我能开心一整天", "smiling all day"],
+  ["我的心早就是你的啦", "my heart is yours"],
+];
+
+function showWishQuote(customQuote = null, keepTree = false) {
   if (wishAnimating) return;
-  let i = Math.floor(Math.random() * WISHES.length);
-  if (i === lastWishIndex) i = (i + 1) % WISHES.length;  // 避免连续重复
+  const pool = customQuote ? [customQuote] : WISHES;
+  let i = Math.floor(Math.random() * pool.length);
+  if (!customQuote && i === lastWishIndex) i = (i + 1) % pool.length;
   lastWishIndex = i;
-  const [zh, en] = WISHES[i];
+  const [zh, en] = pool[i];
   els.wishQuoteText.textContent = zh;
   els.wishQuoteEn.textContent = en;
   wishAnimating = true;
-  gesture.wishActive = true;         // 粒子隐去，让文案成为主角
+  gesture.wishActive = !keepTree;     // OK 文案让粒子隐去；比心保留树与爱心一起闪耀
+  els.wishQuote.classList.toggle("is-heart", !!keepTree);
 
   const q = els.wishQuote;
   const text = els.wishQuoteText;
@@ -880,6 +939,7 @@ function showWishQuote() {
     ], { duration: 900, easing: "ease-in", fill: "forwards" });
     setTimeout(() => {
       q.classList.remove("is-visible");
+      q.classList.remove("is-heart");
       wishAnimating = false;
       gesture.wishActive = false;    // 文案收起，粒子平滑恢复
     }, 900);
@@ -887,12 +947,20 @@ function showWishQuote() {
 }
 
 let lastOkPulse = 0;
+let lastHeartPulseUi = 0;
 function watchOkPulse() {
   if (gesture.okPulse !== lastOkPulse) {
     lastOkPulse = gesture.okPulse;
     showWishQuote();
   }
+  if (gesture.heartPulse !== lastHeartPulseUi) {
+    lastHeartPulseUi = gesture.heartPulse;
+    const q = HEART_QUOTES[Math.floor(Math.random() * HEART_QUOTES.length)];
+    showWishQuote(q, true);
+  }
 }
+// 不开摄像头时（如点小卡片触发爱心）也能弹出甜甜短句；函数按计数差幂等执行，不会重复触发
+setInterval(watchOkPulse, 160);
 
 /* ============================================================
    七、大图查看器（每张照片不同的过渡动效）
@@ -931,7 +999,7 @@ function openViewer(rec) {
 
   els.viewerImage.src = rec.src;
   els.viewerTitle.textContent = rec.caption || "圣诞回忆";
-  els.viewerDesc.textContent = rec.desc || (rec.isPortrait ? "你就是我抬头就能看见的光。" : "想和你一起收藏的每一个瞬间。");
+  els.viewerDesc.textContent = rec.desc || (rec.isPortrait ? "我女朋友怎么这么好看，看不够。" : "想和你一直这样好好的。");
   els.viewer.classList.add("is-open");
   root.classList.add("viewer-open");
 
@@ -1156,20 +1224,22 @@ function enterExperience(withCamera) {
 async function startCamera() {
   if (stream) { enterExperience(true); startLoop(); return; }
 
+  const setDemoBtn = (t) => { if (els.startDemo) els.startDemo.textContent = t; };
   // 模型未就绪时先等待，而不是静默无响应
   if (!handLandmarker) {
-    els.startLabel.textContent = "模型加载中…";
+    setDemoBtn("手势模型加载中…");
     setStatus("手势模型加载中，请稍候…");
-    els.loadStatus.style.display = "";
-      const ok = await ensureModel();
+    if (els.loadStatus) els.loadStatus.style.display = "";
+    const ok = await ensureModel();
     if (!ok || !handLandmarker) {
-      els.startLabel.textContent = "开启摄像头";
-      showToast("手势模型加载失败，请刷新页面重试", 4500);
+      setDemoBtn("开启摄像头 · 玩手势");
+      showToast("手势模型没加载好，先带你进来看树啦", 4200);
+      if (!__giftEntered) enterExperience(false);
       return;
     }
   }
 
-  els.startLabel.textContent = "正在开启…";
+  setDemoBtn("正在开启摄像头…");
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
@@ -1183,18 +1253,25 @@ async function startCamera() {
     lastVideoTime = -1;
     enterExperience(true);
     startLoop();
-    showToast("摄像头已开启 · 试试握拳与张开 ✦", 3600);
+    showToast("摄像头已开启 · 试试比心、握拳或张开 ✦", 3600);
   } catch (e) {
     console.error(e);
-    showToast("摄像头开启失败：" + (e.message || e.name), 4200);
+    showToast("摄像头没开成，先带你进来看圣诞树啦", 4200);
+    if (!__giftEntered) enterExperience(false);
   }
-  els.startLabel.textContent = "开启摄像头";
+  setDemoBtn("开启摄像头 · 玩手势");
 }
 
-els.startCamera.addEventListener("click", startCamera);
-els.startDemo.addEventListener("click", () => {
+// 主按钮：手动点一下直接秒进圣诞树（不开摄像头、不下载模型、绝不卡）
+els.startCamera.addEventListener("click", (e) => {
+  e.preventDefault();
   enterExperience(false);
-  
+  dismissWelcome();
+});
+// 次按钮：想玩手势（握拳/张开/OK/比心）再开摄像头
+els.startDemo.addEventListener("click", (e) => {
+  e.preventDefault();
+  startCamera();
 });
 
 els.cameraToggle.addEventListener("click", () => {
@@ -1291,17 +1368,27 @@ document.addEventListener("keydown", (e) => {
 console.log("✅ 全部交互已绑定");
 
 
+// 关掉自动开场：只由她亲手点一下才进去，绝不自动跳转
 (function () {
   const intro = document.getElementById("intro");
   if (!intro) return;
-  const enterDemo = () => { try { enterExperience(false); dismissWelcome(); } catch (e) {} };
-  const timer = setTimeout(() => { if (!__giftEntered) enterDemo(); }, 5000);
+  const manualEnter = () => { try { enterExperience(false); dismissWelcome(); } catch (e) {} };
   intro.addEventListener("click", (e) => {
     if (e.target.closest && e.target.closest("button")) return;
-    if (!__giftEntered) { clearTimeout(timer); enterDemo(); }
+    if (!__giftEntered) manualEnter();
   });
   intro.addEventListener("pointerdown", (e) => {
     if (e.target.closest && e.target.closest("button")) return;
-    if (!__giftEntered) { clearTimeout(timer); enterDemo(); }
+    if (!__giftEntered) manualEnter();
+  });
+})();
+
+// 祝福小卡片轻交互：点一下冒满树爱心 + 换一句祝福
+(function () {
+  const card = document.getElementById("blessing-card");
+  if (!card) return;
+  card.addEventListener("click", () => {
+    try { gesture.heartPulse++; } catch (e) {}
+    try { window.__nextBlessing && window.__nextBlessing(); } catch (e) {}
   });
 })();

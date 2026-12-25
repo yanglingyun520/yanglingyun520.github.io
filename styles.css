@@ -3171,3 +3171,196 @@ textarea:focus {
 .trainer, #trainer-panel, #trainer-btn { display: none !important; }
 #experience:not(.is-entered) .topbar { opacity: 0 !important; pointer-events: none !important; }
 .photo-viewer__mat, #focus-image { object-fit: contain !important; }
+
+
+/* ============================================================
+   专属定制 v2：左侧祝福小卡（含第二棵发光小圣诞树）+ 比心特效
+   ============================================================ */
+#intro { cursor: pointer; }
+#blessing-card {
+  position: absolute !important;
+  left: 34px !important;
+  top: 50% !important;
+  transform: translateY(-48%) !important;
+  width: min(304px, 23vw) !important;
+  z-index: 21;
+  padding: 20px 22px 17px;
+  border-radius: 22px;
+  border: 1px solid rgba(246, 210, 160, 0.24);
+  background: linear-gradient(158deg, rgba(32, 24, 28, 0.66), rgba(11, 18, 22, 0.62));
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 232, 205, 0.12);
+  color: #f7eedf;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  animation: blessCardFade 1.6s ease-out 0.9s both;
+}
+@keyframes blessCardFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+#experience:not(.is-entered) #blessing-card,
+.viewer-open #blessing-card,
+.panel-open #blessing-card,
+#experience.is-cinema #blessing-card {
+  display: none !important;
+}
+.blessing-card__top {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+.blessing-card__tree {
+  flex: 0 0 58px;
+  width: 58px;
+  height: 70px;
+  filter: drop-shadow(0 0 12px rgba(255, 165, 200, 0.28));
+}
+.blessing-card__tree svg { width: 100%; height: 100%; display: block; }
+.bt-light { animation: btTwinkle 2.6s ease-in-out infinite; }
+.bt-l1 { animation-delay: 0s; }
+.bt-l2 { animation-delay: 0.85s; }
+.bt-l3 { animation-delay: 1.7s; }
+@keyframes btTwinkle {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+.blessing-card__head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.blessing-card__kicker {
+  font-size: 10px;
+  letter-spacing: 0.24em;
+  color: rgba(246, 210, 160, 0.78);
+  font-family: var(--sans, system-ui, sans-serif);
+}
+.blessing-card__title {
+  font-family: var(--serif-zh);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #ffe7bd;
+}
+.blessing-card__sub {
+  font-size: 11px;
+  color: rgba(247, 232, 218, 0.6);
+  letter-spacing: 0.04em;
+}
+.blessing-card__vow { display: none; }
+.blessing-card__main {
+  margin: 14px 0 0;
+  font-family: var(--serif-zh);
+  font-size: 13.5px;
+  line-height: 1.9;
+  letter-spacing: 0.04em;
+  color: rgba(250, 238, 222, 0.94);
+}
+.blessing-card__divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 13px 0 11px;
+}
+.blessing-card__divider span {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(246, 210, 160, 0.28), transparent);
+}
+.blessing-card__divider i {
+  font-style: normal;
+  font-size: 10px;
+  color: rgba(246, 210, 160, 0.65);
+}
+.blessing-card__rot {
+  margin: 0;
+  min-height: 44px;
+  font-family: var(--serif-zh);
+  font-size: 12.5px;
+  line-height: 1.8;
+  letter-spacing: 0.04em;
+  color: #ffd3e3;
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+.blessing-card__rot.is-fading {
+  opacity: 0;
+  transform: translateY(5px);
+}
+.blessing-card__sign {
+  margin-top: 8px;
+  text-align: right;
+  font-family: var(--serif-zh);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: rgba(246, 210, 160, 0.8);
+}
+
+/* 比心时中央情话：粉金暖光，树与爱心一起留在画面里 */
+#wish-quote.is-heart #wish-quote-text {
+  color: #ffd9e7 !important;
+  text-shadow: 0 0 26px rgba(255, 118, 170, 0.7), 0 0 64px rgba(255, 90, 150, 0.38) !important;
+}
+
+/* 底部手势栏比心项适配 */
+.gesture-item { min-width: 0; }
+
+@media (max-width: 960px) and (min-width: 721px) {
+  #blessing-card { left: 20px !important; width: 248px !important; padding: 16px 18px 14px; }
+}
+
+/* 手机竖屏：放在圣诞树光环下方、底部署名上方的左侧整条位置，左右不贴树主体、上下不擦边 */
+@media (max-width: 720px) {
+  #blessing-card {
+    left: 12px !important;
+    right: 12px !important;
+    top: auto !important;
+    bottom: calc(max(18px, env(safe-area-inset-bottom)) + 54px) !important;
+    width: auto !important;
+    height: 72px;
+    transform: none !important;
+    padding: 10px 12px !important;
+    border-radius: 18px !important;
+    box-sizing: border-box;
+  }
+  #experience.is-live #blessing-card { display: none !important; }
+  .blessing-card__tree {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 32px;
+    height: 42px;
+  }
+  .blessing-card__head-copy,
+  .blessing-card__main,
+  .blessing-card__divider,
+  .blessing-card__sign {
+    display: none !important;
+  }
+  .blessing-card__vow {
+    display: block !important;
+    margin: 0 0 4px 40px;
+    font-size: 11px;
+    line-height: 14px;
+    color: #f6cf8f;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+  #blessing-card .blessing-card__rot {
+    margin: 0 0 0 40px !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    font-size: 12px !important;
+    line-height: 15px !important;
+    letter-spacing: 0.02em !important;
+  }
+}
+
+@media (max-width: 560px) {
+  .gesture-dock .gesture-item__copy small { display: none; }
+  .gesture-dock .gesture-item__copy b { font-size: 11px; }
+}

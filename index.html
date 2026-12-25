@@ -96,6 +96,59 @@
 
   <div class="move-hint">移动手掌，让光追随你的轨迹 ✦</div>
 
+  <!-- ============ 左边祝福小卡（不挡主圣诞树） ============ -->
+  <aside class="blessing-card" id="blessing-card" aria-label="给小咩的祝福" title="点一下有惊喜">
+    <div class="blessing-card__top">
+      <div class="blessing-card__tree" aria-hidden="true">
+        <svg viewBox="0 0 64 78" fill="none">
+          <defs>
+            <radialGradient id="btGlow" cx="50%" cy="45%" r="50%">
+              <stop offset="0%" stop-color="#ff9ec4" stop-opacity="0.38"/>
+              <stop offset="100%" stop-color="#ff9ec4" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="btG1" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ffd7e5"/>
+              <stop offset="100%" stop-color="#f38fb4"/>
+            </linearGradient>
+            <linearGradient id="btG2" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ffe8c7"/>
+              <stop offset="100%" stop-color="#e8b985"/>
+            </linearGradient>
+            <linearGradient id="btG3" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#d8f1ff"/>
+              <stop offset="100%" stop-color="#8ec8f5"/>
+            </linearGradient>
+          </defs>
+          <circle cx="32" cy="38" r="31" fill="url(#btGlow)"/>
+          <path d="M32 2.5l2.4 5 5.5.8-4 3.9.9 5.5-4.8-2.6-4.8 2.6.9-5.5-4-3.9 5.5-.8z" fill="#ffd98e"/>
+          <path d="M32 13L21 32h22z" fill="url(#btG1)"/>
+          <path d="M32 25L14 47h36z" fill="url(#btG2)"/>
+          <path d="M32 39L8 64h48z" fill="url(#btG3)"/>
+          <rect x="28" y="63" width="8" height="9" rx="2" fill="#b98658"/>
+          <ellipse cx="32" cy="73" rx="16" ry="2.6" fill="#ffffff" fill-opacity="0.22"/>
+          <circle class="bt-light bt-l1" cx="28" cy="26" r="1.6" fill="#fff6d8"/>
+          <circle class="bt-light bt-l2" cx="36" cy="30" r="1.5" fill="#ff7aa8"/>
+          <circle class="bt-light bt-l3" cx="23" cy="40" r="1.7" fill="#fff6d8"/>
+          <circle class="bt-light bt-l1" cx="34" cy="42" r="1.6" fill="#ffd27d"/>
+          <circle class="bt-light bt-l2" cx="42" cy="44" r="1.5" fill="#fff6d8"/>
+          <circle class="bt-light bt-l3" cx="19" cy="55" r="1.8" fill="#ff8fb8"/>
+          <circle class="bt-light bt-l1" cx="31" cy="57" r="1.8" fill="#fff6d8"/>
+          <circle class="bt-light bt-l2" cx="44" cy="56" r="1.7" fill="#ffd27d"/>
+        </svg>
+      </div>
+      <div class="blessing-card__head-copy">
+        <span class="blessing-card__kicker">MERRY CHRISTMAS</span>
+        <strong class="blessing-card__title">写给亲爱的小咩</strong>
+        <span class="blessing-card__sub">旁边这棵小树，也替你许愿</span>
+      </div>
+    </div>
+    <div class="blessing-card__vow">想在你身边一辈子 · 做你一辈子的小狗狗</div>
+    <p class="blessing-card__main">小咩，圣诞快乐！我想在你身边一辈子，做你一辈子的小狗狗，把温柔和耐心都留给你。我爱你，不是随口说说。</p>
+    <div class="blessing-card__divider"><span></span><i>✦</i><span></span></div>
+    <p class="blessing-card__rot" id="blessing-rot">“想一直陪你不是情话，是实话。”</p>
+    <div class="blessing-card__sign">—— 你的杨凌云</div>
+  </aside>
+
   <!-- ============ 左侧题字牌（To: xxx） ============ -->
   <div class="dedication" id="dedication">
     <div class="dedication__corner dedication__corner--tl"></div>
@@ -150,7 +203,15 @@
           <path d="M12 25h8"/>
         </svg>
       </span>
-      <span class="gesture-item__copy"><b>OK · 心愿</b><small>拇指食指成圈，星光四散，浮现一句心里话</small></span>
+      <span class="gesture-item__copy"><b>OK · 心愿</b><small>浮现一句心里话</small></span>
+    </div>
+    <div class="gesture-item" data-gesture="heart">
+      <span class="gesture-item__icon">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M16 26S5 19.5 5 12.5C5 8.9 7.8 6.5 11 6.5c2.3 0 4.1 1.3 5 3 0.9-1.7 2.7-3 5-3 3.2 0 6 2.4 6 6 0 7-11 13.5-11 13.5z"/>
+        </svg>
+      </span>
+      <span class="gesture-item__copy"><b>比心 · 爱心</b><small>满树爱心飞向你</small></span>
     </div>
   </div>
 
@@ -333,17 +394,17 @@
         <span class="intro__zh">亲爱的小咩</span>
         <span class="intro__en">Merry Christmas · 圣诞快乐</span>
       </h1>
-      <p class="intro__lead">小咩，圣诞快乐！<br>愿这一树星光，替我抱抱你。</p>
+      <p class="intro__lead">小咩，圣诞快乐！<br>这棵圣诞树，只想亮给你一个人看。</p>
 
       <div class="intro__actions">
         <button class="btn btn--primary" id="start-camera">
           <span class="btn__icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2.5" y="6.5" width="13" height="11" rx="2"/><path d="M15.5 10l6-3v10l-6-3z"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M2.5 8h19v-3a1 1 0 00-1-1h-17a1 1 0 00-1 1z"/><path d="M12 4v17"/><path d="M12 4c-1.5-2.5-5-2.5-5 0s3.5 1 5 0zm0 0c1.5-2.5 5-2.5 5 0s-3.5 1-5 0z"/></svg>
           </span>
-          <span class="btn__copy"><b id="start-camera-label">开启摄像头</b><small>用手势点亮这棵树</small></span>
+          <span class="btn__copy"><b id="start-camera-label">点开这封信</b><small>小咩，里面有想对你说的话</small></span>
           <span class="btn__arrow">→</span>
         </button>
-        <button class="btn btn--ghost" id="start-demo">无摄像头漫游</button>
+        <button class="btn btn--ghost" id="start-demo">开启摄像头 · 玩手势</button>
       </div>
 
       <div class="load-status is-ready" id="load-status"><i></i><span id="load-status-text">星光已就绪 · 只为你点亮</span></div>
@@ -352,12 +413,13 @@
         <li><span class="legend-dot"></span>握拳 · 聚合成树</li>
         <li><span class="legend-dot"></span>张开 · 散开缩放</li>
         <li><span class="legend-dot"></span>旋掌 · 顺逆时针转动</li>
-        <li><span class="legend-dot"></span>OK 手势 · 星光四散，浮现心愿</li>
+        <li><span class="legend-dot"></span>OK 手势 · 浮现小情话</li>
+        <li><span class="legend-dot"></span>比心 · 满树爱心</li>
       </ul>
 
       <div class="intro__guide">
         <span class="intro__guide-tag"> For My Girl </span>
-        <p>遇见你以后，普通的日子都有了光。<br>往后的每一个冬天，我都想陪在你身边。</p>
+        <p>谢谢你来到我身边，<br>往后每一个圣诞，我都想陪你过。</p>
       </div>
 
       <div class="privacy"><span>✦</span>我爱你，不止圣诞。</div>
@@ -373,5 +435,34 @@
 </main>
 
 <script type="module" src="./app.js"></script>
+<script>
+(function () {
+  var lines = [
+    "“想一直陪你不是情话，是实话。”",
+    "“小咩，圣诞快乐，我爱你。”",
+    "“希望以后的每个圣诞，陪你的都是我。”",
+    "“小狗不会说漂亮话，小狗只知道爱你。”",
+    "“哪有圣诞老人，礼物都是爱你的人给的。”",
+    "“没别的圣诞愿望，就想你一直在。”",
+    "“今天也很爱你，明天也一样。”"
+  ];
+  var el = document.getElementById("blessing-rot");
+  var idx = 0, timer = null;
+  function step() {
+    if (!el) return;
+    idx = (idx + 1) % lines.length;
+    el.classList.add("is-fading");
+    setTimeout(function () {
+      el.textContent = lines[idx];
+      el.classList.remove("is-fading");
+    }, 420);
+  }
+  window.__nextBlessing = function () {
+    step();
+    if (timer) { clearInterval(timer); timer = setInterval(step, 4800); }
+  };
+  timer = setInterval(step, 4800);
+})();
+</script>
 </body>
 </html>
