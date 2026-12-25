@@ -844,8 +844,10 @@
           ctx.restore();
         }
         for (const h of tapHearts) drawTapHeart(h, ageSec);
-        // 清空内部状态避免留下过期数据
-        texts.length = 0; tapHearts.length = 0; particles.length = 0; rings.length = 0;
+        // 保留数组并让主循环从当前时间点继续播，方便截屏预览不会下一帧立刻清掉
+        for (const p of particles) p.bornAt = now - Math.min(ageSec * 0.45, 0.2) * 1000;
+        for (const r of rings) r.bornAt = now - Math.min(ageSec * 0.45, 0.16) * 1000;
+        wakeLoop();
       }
       return { texts: texts.length, hearts: tapHearts.length, particles: particles.length, err: window.__fxLastError || null };
     },
