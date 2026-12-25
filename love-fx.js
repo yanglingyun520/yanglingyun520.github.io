@@ -266,41 +266,35 @@
 
   function spawnTapLove(x, y) {
     if (!ctx || isOverlayBusy()) return false;
-    // 每次只出一颗精致小爱心：不弹任何文字，尺寸小巧不挡圣诞树
-    let palIdx = Math.floor(Math.random() * HEART_PALETTES.length);
-    if (palIdx === lastPaletteIdx) palIdx = (palIdx + 1 + Math.floor(Math.random() * (HEART_PALETTES.length - 1))) % HEART_PALETTES.length;
-    lastPaletteIdx = palIdx;
-    const pal = HEART_PALETTES[palIdx];
-
-    let baseAngle;
-    if (lastAngleSign === 0) baseAngle = rand(-0.22, 0.22);
-    else if (lastAngleSign > 0) baseAngle = rand(-0.28, -0.09);
-    else baseAngle = rand(0.09, 0.28);
-    lastAngleSign = baseAngle >= 0 ? 1 : -1;
-
-    // r 是半宽：实际宽约 2r（38~49px）、高约 1.82r（35~45px），小巧可爱
-    const r = W < 640 ? rand(19, 22.5) : rand(21, 24.5);
+    // 很小很小的纯爱心粒子：一次 12 颗超迷你粉色小心形颗粒，在指尖周围一小圈散开飘升变淡，不配音效、不出文字
     const now = performance.now();
-    const item = {
-      x, y: y - 12, r,
-      rot: baseAngle,
-      pal, bornAt: now,
-      life: rand(1.75, 2.05),
-    };
-    tapHearts.push(item);
-    if (tapHearts.length > 5) tapHearts.shift(); // 同时最多 5 颗，连点也不糊住圣诞树
+    const cols = ["#ff6eb0", "#ff8fc4", "#ffb8d9", "#ff4d99", "#ffd9ec", "#ff7ab8"];
+    const N = 12;
+    for (let i = 0; i < N; i++) {
+      const ang = (i / N) * Math.PI * 2 + rand(-0.22, 0.22);
+      const r0 = rand(1, 7);
+      particles.push({
+        kind: "spark",
+        ox: x + Math.cos(ang) * r0,
+        oy: y + Math.sin(ang) * r0,
+        vx0: Math.cos(ang) * rand(32, 76),
+        vy0: Math.sin(ang) * rand(26, 56) - rand(26, 52),
+        k: 3.2, grav: 24,
+        size: rand(2.8, 5.0), // traceHeartPath 实际心高约 size*1.625 ≈ 4.5~8.1px，很小很小
+        rot0: rand(-0.35, 0.35), vr: rand(-1.6, 1.6),
+        bornAt: now + rand(0, 50),
+        life: rand(0.95, 1.4),
+        color: cols[i % cols.length], type: "heart",
+      });
+    }
+    // 点屏爱心粒子不配音效（去掉 playTapGlass 调用，背景歌曲《玻璃》照常播放）
 
     totalTapSpawns++;
     recentTexts.push({
-      type: "tapHeart", x: Math.round(x), y: Math.round(y),
-      angleDeg: Math.round((baseAngle * 180) / Math.PI * 10) / 10,
-      paletteIndex: palIdx,
-      widthPx: Math.round(2 * r), heightPx: Math.round(1.82 * r),
+      type: "tapHeartParticles", x: Math.round(x), y: Math.round(y),
+      count: N, minHeartPx: 4.5, maxHeartPx: 8.1, sfx: false
     });
     if (recentTexts.length > 40) recentTexts.shift();
-
-    spawnTapHeartAccent(x, y - 12, r, pal);
-    playTapGlass();
     wakeLoop();
     return true;
   }
