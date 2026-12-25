@@ -1139,13 +1139,17 @@ function enterExperience(withCamera) {
   if (__giftEntered && !withCamera) return;
   __giftEntered = true;
   root.classList.add("is-entered");
+  els.intro.style.pointerEvents = "none";
   hideIntro();
-  bootScene();
-  loadLocalPhotos();          // 根目录图片自动上树（无需手动删默认图/上传）
+  els.intro.style.display = "none";
   root.classList.toggle("is-live", withCamera);
   els.cameraPanel.classList.toggle("is-visible", withCamera);
   els.cameraPanel.classList.toggle("is-collapsed", !withCamera);
-  setTimeout(() => { els.intro.style.display = "none"; }, 1000);
+  // 先让开场瞬间隐藏，再异步初始化3D，避免场景构建阻塞开场导致“卡在封面”
+  setTimeout(() => {
+    try { bootScene(); } catch (e) { console.warn("bootScene", e); }
+    try { loadLocalPhotos(); } catch (e) { console.warn("loadLocalPhotos", e); }
+  }, 60);
   showWelcomeOnce();
 }
 
@@ -1291,7 +1295,7 @@ console.log("✅ 全部交互已绑定");
   const intro = document.getElementById("intro");
   if (!intro) return;
   const enterDemo = () => { try { enterExperience(false); dismissWelcome(); } catch (e) {} };
-  const timer = setTimeout(() => { if (!__giftEntered) enterDemo(); }, 6000);
+  const timer = setTimeout(() => { if (!__giftEntered) enterDemo(); }, 5000);
   intro.addEventListener("click", (e) => {
     if (e.target.closest && e.target.closest("button")) return;
     if (!__giftEntered) { clearTimeout(timer); enterDemo(); }
